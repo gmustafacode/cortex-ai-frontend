@@ -137,6 +137,10 @@ export default function Connect() {
   const [syncingFbPages, setSyncingFbPages] = useState(false)
   const [manualPageInput, setManualPageInput] = useState('')
   const [showManualInput, setShowManualInput] = useState(false)
+  const [extPlatforms, setExtPlatforms] = useState<any[]>([])
+  const [credModalPlatform, setCredModalPlatform] = useState<any>(null)
+  const [credValues, setCredValues] = useState<Record<string, string>>({})
+  const [savingCreds, setSavingCreds] = useState(false)
 
   // ── Handle OAuth return params ────────────────────────────────────────
   useEffect(() => {
@@ -167,6 +171,12 @@ export default function Connect() {
 
   const fetchAccounts = () => {
     setLoading(true)
+    api.get('/social/capabilities')
+      .then((res) => {
+        const list = res.data?.platforms || []
+        setExtPlatforms(list.filter((p: any) => p.category !== 'core'))
+      })
+      .catch(() => { })
     api.get('/social/accounts')
       .then((res) => {
         const data = Array.isArray(res.data) ? res.data : []
@@ -468,6 +478,127 @@ export default function Connect() {
           </div>
         </div>
       )}
+
+      {/* Extended Postiz-Catalog Platforms (25+ integrations) */}
+      {extPlatforms.length > 0 && (
+        <div className="space-y-3 pt-2">
+          <div>
+            <h2 className="text-lg font-semibold">Additional Integrations ({extPlatforms.length} Platforms)</h2>
+            <p className="text-xs text-muted-foreground">
+              Connect community, decentralized, publishing, messaging, and newsletter channels.
+            </p>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {extPlatforms.map((ep) => {
+              const connectedAcc = accounts.find((a) => a.platform === ep.platform)
+              return (
+                <Card key={ep.platform} className={connectedAcc ? 'border-emerald-200 bg-emerald-50/20' : ''}>
+                  <CardContent className="p-4 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <p className="font-semibold text-sm">{ep.label}</p>
+                        <p className="text-[11px] text-muted-foreground capitalize">{ep.category} · {ep.authType.replace('_', ' ')}</p>
+                      </div>
+                      {connectedAcc ? (
+                        <Badge className="bg-emerald-600 text-[10px]">Connected</Badge>
+                      ) : ep.configured ? (
+                        <Badge variant="outline" className="text-[10px]">Ready</Badge>
+                      ) : (
+                        <Badge variant="secondary" className="text-[10px]">Awaiting Keys</Badge>
+                      )}
+                    </div>
+                    {ep.approvalNote && (
+                      <p className="text-[11px] text-amber-700">{ep.approvalNote}</p>
+                    )}
+                    {connectedAcc ? (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="w-full h-8 text-xs text-destructive"
+                        onClick={() => setConfirmId(connectedAcc._id)}
+                      >
+                        Disconnect ({connectedAcc.name || connectedAcc.platformUsername})
+                      </Button>
+                    ) : ep.authType === 'oauth2' ? (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="w-full h-8 text-xs"
+                        disabled={!ep.configured}
+                        onClick={() => {
+                          const token = localStorage.getItem('cortex_token')
+                          window.location.href = `${API_URL}/social/ext/${ep.platform}/connect?token=${encodeURIComponent(token || '')}`
+                        }}
+                      >
+                        {ep.configured ? `Connect ${ep.label} (OAuth)` : `Set ${ep.envVars?.join(', ') || 'API Keys'} in .env`}
+                      </Button>
+                    ) : (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="w-full h-8 text-xs"
+                        onClick={() => {
+                          setCredValues({})
+                          setCredModalPlatform(ep)
+                        }}
+                      >
+                        Connect {ep.label}
+                      </Button>
+                    )}
+                  </CardContent>
+                </Card>
+              )
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Credential Connection Dialog for API Key / App Password / Bot Token / Webhook */}
+      <Dialog open={Boolean(credModalPlatform)} onOpenChange={(o) => !o && setCredModalPlatform(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Connect {credModalPlatform?.label}</DialogTitle>
+            <DialogDescription>
+              Enter your {credModalPlatform?.label} credentials. Tokens are encrypted with AES-256-GCM before storage.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3 py-2">
+            {(credModalPlatform?.credentialFields || ['apiKey']).map((field: string) => (
+              <div key={field} className="space-y-1">
+                <label className="text-xs font-medium capitalize">{field}</label>
+                <Input
+                  type={/password|secret|token|key/i.test(field) ? 'password' : 'text'}
+                  value={credValues[field] || ''}
+                  onChange={(e) => setCredValues((prev) => ({ ...prev, [field]: e.target.value }))}
+                  placeholder={`Enter ${field}`}
+                />
+              </div>
+            ))}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setCredModalPlatform(null)}>Cancel</Button>
+            <Button
+              disabled={savingCreds}
+              onClick={async () => {
+                if (!credModalPlatform) return
+                setSavingCreds(true)
+                try {
+                  await api.post(`/social/ext/${credModalPlatform.platform}/connect-credentials`, credValues)
+                  toast.success(`${credModalPlatform.label} connected!`)
+                  setCredModalPlatform(null)
+                  fetchAccounts()
+                } catch (err: any) {
+                  toast.error(err?.response?.data?.message || 'Failed to connect')
+                } finally {
+                  setSavingCreds(false)
+                }
+              }}
+            >
+              {savingCreds ? 'Connecting...' : 'Save & Connect'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Confirm disconnect dialog */}
       <Dialog open={!!confirmId} onOpenChange={() => setConfirmId(null)}>

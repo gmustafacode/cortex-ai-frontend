@@ -29,6 +29,10 @@ import Team from '@/pages/dashboard/Team'
 import SuperAdmin from '@/pages/dashboard/SuperAdmin'
 import LinkInBio from '@/pages/dashboard/LinkInBio'
 import Competitors from '@/pages/dashboard/Competitors'
+import Pricing from '@/pages/Pricing'
+import SetsAndSignatures from '@/pages/dashboard/SetsAndSignatures'
+import Autopost from '@/pages/dashboard/Autopost'
+import Developer from '@/pages/dashboard/Developer'
 
 export default function App() {
   return (
@@ -38,6 +42,7 @@ export default function App() {
           <Route path="/" element={<Landing />} />
           <Route path="/login" element={<Login />} />
           <Route path="/register" element={<Register />} />
+          <Route path="/pricing" element={<Pricing />} />
           <Route path="/terms" element={<Terms />} />
           <Route path="/privacy" element={<Privacy />} />
           <Route path="/privary" element={<Navigate to="/privacy" replace />} />
@@ -67,6 +72,9 @@ export default function App() {
             <Route path="inbox" element={<Inbox />} />
             <Route path="business" element={<BusinessProfile />} />
             <Route path="automation" element={<Automation />} />
+            <Route path="sets" element={<SetsAndSignatures />} />
+            <Route path="autopost" element={<Autopost />} />
+            <Route path="developer" element={<Developer />} />
             <Route path="team" element={<Team />} />
             <Route path="billing" element={<Billing />} />
             <Route path="settings" element={<Settings />} />

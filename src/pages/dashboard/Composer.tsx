@@ -701,6 +701,47 @@ export default function Composer() {
           }
         }
 
+        // 5. TikTok, Threads, X & Extended Platforms Direct Publishing
+        const remainingDirectPlatforms = selectedPlatforms.filter(
+          (p) => !['linkedin', 'facebook', 'instagram', 'youtube'].includes(p)
+        )
+        if (remainingDirectPlatforms.length > 0) {
+          let sharedMediaUrl = imageUrl.trim() || videoUrl.trim() || undefined
+          if (!sharedMediaUrl && (videoFile || imageFile)) {
+            try {
+              const fd = new FormData()
+              if (videoFile) fd.append('file', videoFile)
+              else if (imageFile) fd.append('file', imageFile)
+              const up = await api.post('/media/upload', fd, {
+                headers: { 'Content-Type': 'multipart/form-data' },
+              })
+              sharedMediaUrl = up.data?.url || up.data?.media?.url
+            } catch {
+              // continue without uploaded URL if unavailable
+            }
+          }
+
+          for (const plat of remainingDirectPlatforms) {
+            try {
+              const coreDirect = ['tiktok', 'threads', 'x'].includes(plat)
+              const endpoint = coreDirect ? `/social/${plat}/publish` : `/social/ext/${plat}/publish`
+              await api.post(endpoint, {
+                content,
+                contentText: content,
+                text: content,
+                title: linkTitle || youtubeTitle || content.trim().split('\n')[0].slice(0, 90),
+                linkUrl: postFormat === 'article' ? linkUrl : undefined,
+                mediaUrl: sharedMediaUrl,
+                postType: postFormat.toUpperCase(),
+              })
+              toast.success(`${plat.charAt(0).toUpperCase() + plat.slice(1)} published!`)
+              publishedAny = true
+            } catch (platErr: any) {
+              toast.error(platErr.response?.data?.message || platErr.message || `${plat} publishing failed`)
+            }
+          }
+        }
+
         if (!publishedAny) {
           let finalMediaUrl = imageUrl || (imageFile ? imageFile.name : undefined)
           if (postFormat === 'video') {

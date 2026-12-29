@@ -26,6 +26,9 @@ import {
   Image,
   ShieldCheck,
   Bell,
+  Layers,
+  Rss,
+  Webhook,
 } from 'lucide-react'
 
 const baseSections = [
@@ -47,6 +50,7 @@ const baseSections = [
       { href: '/dashboard/calendar', label: 'Calendar', icon: Calendar },
       { href: '/dashboard/queue', label: 'Queue & History', icon: ListOrdered },
       { href: '/dashboard/campaigns', label: 'Campaigns', icon: Megaphone },
+      { href: '/dashboard/sets', label: 'Sets & Signatures', icon: Layers },
       { href: '/dashboard/bio', label: 'Link in Bio', icon: Link2 },
     ],
   },
@@ -56,6 +60,8 @@ const baseSections = [
       { href: '/dashboard/business', label: 'Business Profile', icon: Building2 },
       { href: '/dashboard/connect', label: 'Connect Platforms', icon: Link2 },
       { href: '/dashboard/automation', label: 'Automation', icon: Zap },
+      { href: '/dashboard/autopost', label: 'RSS Autopost', icon: Rss },
+      { href: '/dashboard/developer', label: 'Webhooks & API', icon: Webhook },
       { href: '/dashboard/team', label: 'Team', icon: Users },
       { href: '/dashboard/billing', label: 'Billing & Plans', icon: CreditCard },
       { href: '/dashboard/settings', label: 'Settings', icon: Settings },
@@ -66,11 +72,15 @@ const baseSections = [
 export default function DashboardLayout() {
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [unreadCount, setUnreadCount] = useState(0)
+  const [announcement, setAnnouncement] = useState<any>(null)
   const { isSuperAdmin } = useAuth()
 
   useEffect(() => {
     api.get('/notifications?unreadOnly=true')
       .then((res) => setUnreadCount(res.data?.unreadCount || 0))
+      .catch(() => {})
+    api.get('/announcements')
+      .then((res) => setAnnouncement(res.data?.announcements?.[0] || null))
       .catch(() => {})
   }, [])
 
@@ -177,6 +187,14 @@ export default function DashboardLayout() {
         </header>
 
         <main className="flex-1 overflow-y-auto">
+          {announcement && (
+            <div className="bg-primary/10 border-b border-primary/20 px-4 py-2 text-xs flex items-center justify-between gap-2">
+              <span><strong>{announcement.title}:</strong> {announcement.message}</span>
+              <button type="button" onClick={() => setAnnouncement(null)} className="text-muted-foreground hover:text-foreground">
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
           <Outlet />
         </main>
       </div>

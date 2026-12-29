@@ -26,6 +26,7 @@ import {
   AlertCircle,
   Linkedin,
   Twitter,
+  Youtube,
   RefreshCw,
   Wand2,
   Image as ImageIcon,
@@ -124,6 +125,10 @@ export default function Composer() {
   const [videoFile, setVideoFile] = useState<File | null>(null)
   const [videoPreview, setVideoPreview] = useState<string | null>(null)
   const [videoUrl, setVideoUrl] = useState('')
+  const [youtubeVideoType, setYoutubeVideoType] = useState<'video' | 'short'>('video')
+  const [youtubeTitle, setYoutubeTitle] = useState('')
+  const [youtubeTags, setYoutubeTags] = useState('')
+  const [youtubePrivacy, setYoutubePrivacy] = useState<'public' | 'unlisted' | 'private'>('public')
 
   const fileInputRef = useRef<HTMLInputElement>(null)
   const docInputRef = useRef<HTMLInputElement>(null)
@@ -390,6 +395,10 @@ export default function Composer() {
       toast.error('Instagram supports image posts, Reels, and video posts from this composer')
       return
     }
+    if (selectedPlatforms.includes('youtube') && postFormat !== 'video') {
+      toast.error('YouTube requires the Video / Reel / Short format')
+      return
+    }
     if (publishMode === 'schedule' && !scheduledFor) {
       toast.error('Please pick a schedule date & time'); return
     }
@@ -584,6 +593,71 @@ export default function Composer() {
           }
         }
 
+        // 4. YouTube Publishing (Shorts & Long Videos)
+        if (selectedPlatforms.includes('youtube')) {
+          try {
+            let finalVideoUrl = videoUrl.trim()
+            if (!finalVideoUrl && videoFile) {
+              try {
+                const mediaFd = new FormData()
+                mediaFd.append('file', videoFile)
+                const upRes = await api.post('/media/upload', mediaFd, {
+                  headers: { 'Content-Type': 'multipart/form-data' },
+                })
+                finalVideoUrl = upRes.data?.url || upRes.data?.media?.url || ''
+              } catch {
+                // Fall back to direct multipart upload if /media/upload is unavailable
+              }
+            }
+
+            const parsedTags = youtubeTags
+              .split(',')
+              .map((t) => t.trim().replace(/^#/, ''))
+              .filter(Boolean)
+            const resolvedTitle = youtubeTitle.trim() || content.trim().split('\n')[0].slice(0, 90)
+            const isShort = youtubeVideoType === 'short'
+
+            let ytRes
+            if (finalVideoUrl) {
+              ytRes = await api.post('/social/youtube/publish', {
+                title: resolvedTitle,
+                description: content,
+                contentText: content,
+                postType: isShort ? 'SHORT' : 'VIDEO',
+                isShort,
+                privacyStatus: youtubePrivacy,
+                tags: parsedTags,
+                mediaUrl: finalVideoUrl,
+              })
+            } else if (videoFile) {
+              const ytFd = new FormData()
+              ytFd.append('video', videoFile)
+              ytFd.append('title', resolvedTitle)
+              ytFd.append('description', content)
+              ytFd.append('contentText', content)
+              ytFd.append('postType', isShort ? 'SHORT' : 'VIDEO')
+              ytFd.append('isShort', String(isShort))
+              ytFd.append('privacyStatus', youtubePrivacy)
+              ytFd.append('tags', JSON.stringify(parsedTags))
+              ytRes = await api.post('/social/youtube/publish', ytFd, {
+                headers: { 'Content-Type': 'multipart/form-data' },
+              })
+            } else {
+              throw new Error('Please upload a video file or provide a video URL for YouTube')
+            }
+
+            const publishedUrl = ytRes.data?.result?.url || ytRes.data?.url
+            toast.success(
+              isShort
+                ? `YouTube Short published!${publishedUrl ? ` (${publishedUrl})` : ''}`
+                : `YouTube video published!${publishedUrl ? ` (${publishedUrl})` : ''}`
+            )
+            publishedAny = true
+          } catch (ytErr: any) {
+            toast.error(ytErr.response?.data?.message || ytErr.message || 'YouTube publishing failed')
+          }
+        }
+
         if (!publishedAny) {
           let finalMediaUrl = imageUrl || (imageFile ? imageFile.name : undefined)
           if (postFormat === 'video') {
@@ -645,12 +719,27 @@ export default function Composer() {
         await api.post('/posts', {
           content,
           contentText: content,
-          postType: postFormat.toUpperCase(),
+          postType:
+            postFormat === 'video' && selectedPlatforms.includes('youtube') && youtubeVideoType === 'short'
+              ? 'SHORT'
+              : postFormat.toUpperCase(),
           platforms: selectedPlatforms,
           status: publishMode === 'schedule' ? 'scheduled' : 'queued',
           scheduledFor: publishMode === 'schedule' ? scheduledFor : undefined,
           linkUrl: postFormat === 'article' ? linkUrl : undefined,
-          title: postFormat === 'article' ? linkTitle : (postFormat === 'document' ? docTitle : undefined),
+          title:
+            postFormat === 'article'
+              ? linkTitle
+              : postFormat === 'document'
+                ? docTitle
+                : postFormat === 'video' && selectedPlatforms.includes('youtube')
+                  ? (youtubeTitle.trim() || content.trim().split('\n')[0].slice(0, 90))
+                  : undefined,
+          tags: selectedPlatforms.includes('youtube')
+            ? youtubeTags.split(',').map((t) => t.trim().replace(/^#/, '')).filter(Boolean)
+            : undefined,
+          privacyStatus: selectedPlatforms.includes('youtube') ? youtubePrivacy : undefined,
+          isShort: selectedPlatforms.includes('youtube') && youtubeVideoType === 'short',
           mediaUrl: finalMediaUrl
         })
 
@@ -1055,6 +1144,72 @@ export default function Composer() {
                     </button>
                   </div>
                 )}
+
+                <div className="pt-3 border-t space-y-3">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <Label className="text-xs font-semibold flex items-center gap-1.5">
+                      <Youtube className="h-4 w-4 text-red-600" />
+                      YouTube Video Settings
+                    </Label>
+                    <div className="flex gap-1.5">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={youtubeVideoType === 'video' ? 'default' : 'outline'}
+                        className="h-7 text-xs"
+                        onClick={() => setYoutubeVideoType('video')}
+                      >
+                        Long Video
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={youtubeVideoType === 'short' ? 'default' : 'outline'}
+                        className="h-7 text-xs"
+                        onClick={() => setYoutubeVideoType('short')}
+                      >
+                        YouTube Short (≤60s, #Shorts)
+                      </Button>
+                    </div>
+                  </div>
+                  <div className="grid sm:grid-cols-2 gap-3">
+                    <div>
+                      <Label className="text-xs">Video Title</Label>
+                      <Input
+                        placeholder="Catchy title (max 100 chars)"
+                        maxLength={100}
+                        value={youtubeTitle}
+                        onChange={(e) => setYoutubeTitle(e.target.value)}
+                        className="mt-1"
+                      />
+                    </div>
+                    <div>
+                      <Label className="text-xs">Privacy</Label>
+                      <Select
+                        value={youtubePrivacy}
+                        onValueChange={(v) => setYoutubePrivacy(v as 'public' | 'unlisted' | 'private')}
+                      >
+                        <SelectTrigger className="mt-1">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="public">Public</SelectItem>
+                          <SelectItem value="unlisted">Unlisted</SelectItem>
+                          <SelectItem value="private">Private</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </div>
+                  <div>
+                    <Label className="text-xs">Tags (comma separated)</Label>
+                    <Input
+                      placeholder="ai, marketing, tutorial"
+                      value={youtubeTags}
+                      onChange={(e) => setYoutubeTags(e.target.value)}
+                      className="mt-1"
+                    />
+                  </div>
+                </div>
               </CardContent>
             </Card>
           )}
@@ -1265,7 +1420,13 @@ export default function Composer() {
                         )}
                       >
                         <Checkbox checked={selected} onCheckedChange={() => togglePlatform(acc.platform)} />
-                        {acc.platform === 'linkedin' ? <Linkedin className="h-5 w-5 text-blue-600 shrink-0" /> : <Twitter className="h-5 w-5 text-sky-500 shrink-0" />}
+                        {acc.platform === 'linkedin' ? (
+                          <Linkedin className="h-5 w-5 text-blue-600 shrink-0" />
+                        ) : acc.platform === 'youtube' ? (
+                          <Youtube className="h-5 w-5 text-red-600 shrink-0" />
+                        ) : (
+                          <Twitter className="h-5 w-5 text-sky-500 shrink-0" />
+                        )}
                         <div className="truncate">
                           <p className="font-semibold text-xs capitalize">{acc.platform}</p>
                           <p className="text-[11px] text-muted-foreground truncate">{acc.name || acc.platformUsername}</p>
@@ -1397,12 +1558,12 @@ export default function Composer() {
             {publishing ? (
               <>
                 <Loader2 className="h-4 w-4 animate-spin" />
-                Publishing to LinkedIn...
+                Publishing...
               </>
             ) : (
               <>
                 <Send className="h-4 w-4" />
-                {publishMode === 'now' ? 'Publish Now to LinkedIn' : publishMode === 'schedule' ? 'Schedule Post' : 'Save to Queue'}
+                {publishMode === 'now' ? 'Publish Now' : publishMode === 'schedule' ? 'Schedule Post' : 'Save to Queue'}
               </>
             )}
           </Button>

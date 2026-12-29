@@ -1,6 +1,5 @@
 import { useState, useEffect } from 'react'
 import { NavLink, Outlet, Link } from 'react-router-dom'
-import { useAuth } from '@/lib/auth'
 import { useTheme } from '@/components/ThemeProvider'
 import { UserNav } from '@/components/UserNav'
 import { QuotaTracker } from '@/components/QuotaTracker'
@@ -25,9 +24,9 @@ import {
   Users,
   Building2,
   Image,
-  ShieldCheck,
   Bell,
   Layers,
+  SlidersHorizontal,
   Rss,
   Webhook,
   Plug,
@@ -59,10 +58,11 @@ const baseSections = [
       { href: '/dashboard/sets', label: 'Sets & Signatures', icon: Layers },
       { href: '/dashboard/campaigns', label: 'Campaigns', icon: Megaphone },
       { href: '/dashboard/bio', label: 'Link in Bio', icon: Link2 },
+      { href: '/dashboard/channels-rules', label: 'Channels & Rules', icon: SlidersHorizontal },
     ],
   },
   {
-    label: 'Channels & Rules',
+    label: 'Channels',
     items: [
       { href: '/dashboard/connect', label: 'Channels', icon: Link2 },
       { href: '/dashboard/plugs', label: 'Engagement Plugs', icon: Plug },
@@ -87,7 +87,6 @@ export default function DashboardLayout() {
   const [collapsed, setCollapsed] = useState(false)
   const [unreadCount, setUnreadCount] = useState(0)
   const [announcement, setAnnouncement] = useState<any>(null)
-  const { isSuperAdmin } = useAuth()
   const { theme, toggleTheme } = useTheme()
 
   useEffect(() => {
@@ -99,17 +98,7 @@ export default function DashboardLayout() {
       .catch(() => {})
   }, [])
 
-  const sections = isSuperAdmin
-    ? [
-        ...baseSections,
-        {
-          label: 'Platform Admin',
-          items: [
-            { href: '/dashboard/admin', label: 'Super Admin', icon: ShieldCheck },
-          ],
-        },
-      ]
-    : baseSections
+  const sections = baseSections
 
   return (
     <div className="flex h-screen overflow-hidden bg-background text-foreground">

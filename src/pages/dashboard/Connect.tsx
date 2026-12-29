@@ -138,6 +138,7 @@ export default function Connect() {
   const [manualPageInput, setManualPageInput] = useState('')
   const [showManualInput, setShowManualInput] = useState(false)
   const [extPlatforms, setExtPlatforms] = useState<any[]>([])
+  const [platformCaps, setPlatformCaps] = useState<Record<string, any>>({})
   const [credModalPlatform, setCredModalPlatform] = useState<any>(null)
   const [credValues, setCredValues] = useState<Record<string, string>>({})
   const [savingCreds, setSavingCreds] = useState(false)
@@ -174,6 +175,11 @@ export default function Connect() {
     api.get('/social/capabilities')
       .then((res) => {
         const list = res.data?.platforms || []
+        const capObj: Record<string, any> = {}
+        for (const item of list) {
+          capObj[item.platform] = item
+        }
+        setPlatformCaps(capObj)
         setExtPlatforms(list.filter((p: any) => p.category !== 'core'))
       })
       .catch(() => { })
@@ -415,6 +421,19 @@ export default function Connect() {
                     </div>
                   )}
 
+                  {(() => {
+                    const cap = platformCaps[platform]
+                    const blockedByAdmin = cap && (!cap.isEnabled || cap.operationalStatus === 'MAINTENANCE' || cap.allowNewConnections === false)
+                    return blockedByAdmin ? (
+                      <div className="rounded-md bg-amber-50 border border-amber-200 px-2.5 py-2 text-[11px] text-amber-800 space-y-1">
+                        <p className="font-semibold">
+                          {cap.isEnabled === false ? 'Platform Deactivated' : cap.operationalStatus === 'MAINTENANCE' ? 'Maintenance Mode' : 'New Connections Paused'}
+                        </p>
+                        <p>{cap.maintenanceMessage || 'Temporarily disabled by administrator. Existing accounts remain preserved.'}</p>
+                      </div>
+                    ) : null
+                  })()}
+
                   {connected ? (
                     <div className="flex gap-2">
                       <Button
@@ -441,9 +460,21 @@ export default function Connect() {
                       </Button>
                     </div>
                   ) : (
-                    <Button size="sm" className="w-full" onClick={() => connect(platform)}>
+                    <Button
+                      size="sm"
+                      className="w-full"
+                      disabled={Boolean(
+                        platformCaps[platform] &&
+                          (!platformCaps[platform].isEnabled ||
+                            platformCaps[platform].operationalStatus === 'MAINTENANCE' ||
+                            platformCaps[platform].allowNewConnections === false)
+                      )}
+                      onClick={() => connect(platform)}
+                    >
                       <Link2 className="mr-2 h-4 w-4" />
-                      Connect {cfg.label}
+                      {platformCaps[platform]?.allowNewConnections === false || platformCaps[platform]?.isEnabled === false || platformCaps[platform]?.operationalStatus === 'MAINTENANCE'
+                        ? `${cfg.label} Temporarily Paused`
+                        : `Connect ${cfg.label}`}
                     </Button>
                   )}
                 </CardContent>
@@ -518,6 +549,10 @@ export default function Connect() {
                         onClick={() => setConfirmId(connectedAcc._id)}
                       >
                         Disconnect ({connectedAcc.name || connectedAcc.platformUsername})
+                      </Button>
+                    ) : ep.isEnabled === false || ep.operationalStatus === 'MAINTENANCE' || ep.allowNewConnections === false ? (
+                      <Button size="sm" variant="outline" className="w-full h-8 text-xs" disabled>
+                        {ep.isEnabled === false ? 'Deactivated by Admin' : ep.operationalStatus === 'MAINTENANCE' ? 'In Maintenance' : 'Connections Paused'}
                       </Button>
                     ) : ep.authType === 'oauth2' ? (
                       <Button

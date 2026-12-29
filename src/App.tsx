@@ -2,11 +2,14 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { Toaster } from 'sonner'
 import { AuthProvider } from '@/lib/auth'
 import { ThemeProvider } from '@/components/ThemeProvider'
-import { ProtectedRoute } from '@/components/ProtectedRoute'
+import { ProtectedRoute, OnboardingRoute, SuperAdminRoute, GuestOnlyRoute } from '@/components/ProtectedRoute'
 import DashboardLayout from '@/layouts/DashboardLayout'
+import { SuperAdminLayout } from '@/layouts/SuperAdminLayout'
 import Landing from '@/pages/Landing'
 import Login from '@/pages/Login'
 import Register from '@/pages/Register'
+import SuperAdminLogin from '@/pages/SuperAdminLogin'
+import Onboarding from '@/pages/Onboarding'
 import ForgotPassword from '@/pages/ForgotPassword'
 import ResetPassword from '@/pages/ResetPassword'
 import Terms from '@/pages/Terms'
@@ -37,6 +40,7 @@ import SetsAndSignatures from '@/pages/dashboard/SetsAndSignatures'
 import Autopost from '@/pages/dashboard/Autopost'
 import Developer from '@/pages/dashboard/Developer'
 import Plugs from '@/pages/dashboard/Plugs'
+import ChannelsRules from '@/pages/dashboard/ChannelsRules'
 
 export default function App() {
   return (
@@ -44,9 +48,21 @@ export default function App() {
       <AuthProvider>
         <BrowserRouter>
           <Routes>
-            <Route path="/" element={<Landing />} />
-            <Route path="/login" element={<Login />} />
-            <Route path="/register" element={<Register />} />
+            <Route path="/" element={<GuestOnlyRoute><Landing /></GuestOnlyRoute>} />
+            <Route path="/login" element={<GuestOnlyRoute><Login /></GuestOnlyRoute>} />
+            <Route path="/register" element={<GuestOnlyRoute><Register /></GuestOnlyRoute>} />
+            <Route path="/super-admin/login" element={<GuestOnlyRoute><SuperAdminLogin /></GuestOnlyRoute>} />
+            <Route path="/onboarding" element={<OnboardingRoute><Onboarding /></OnboardingRoute>} />
+            <Route
+              path="/super-admin"
+              element={
+                <SuperAdminRoute>
+                  <SuperAdminLayout>
+                    <SuperAdmin />
+                  </SuperAdminLayout>
+                </SuperAdminRoute>
+              }
+            />
             <Route path="/forgot-password" element={<ForgotPassword />} />
             <Route path="/reset-password" element={<ResetPassword />} />
             <Route path="/pricing" element={<Pricing />} />
@@ -80,13 +96,14 @@ export default function App() {
               <Route path="business" element={<BusinessProfile />} />
               <Route path="automation" element={<Automation />} />
               <Route path="plugs" element={<Plugs />} />
+              <Route path="channels-rules" element={<ChannelsRules />} />
               <Route path="sets" element={<SetsAndSignatures />} />
               <Route path="autopost" element={<Autopost />} />
               <Route path="developer" element={<Developer />} />
               <Route path="team" element={<Team />} />
               <Route path="billing" element={<Billing />} />
               <Route path="settings" element={<Settings />} />
-              <Route path="admin" element={<SuperAdmin />} />
+              <Route path="admin" element={<Navigate to="/super-admin" replace />} />
             </Route>
 
             <Route path="*" element={<Navigate to="/dashboard" replace />} />

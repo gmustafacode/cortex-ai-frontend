@@ -23,8 +23,8 @@ export default function Register() {
     }
     setLoading(true)
     try {
-      await register(name, email, password)
-      navigate('/dashboard')
+      const { destination } = await register(name, email, password)
+      navigate(destination, { replace: true })
     } catch (err: any) {
       toast.error(err.response?.data?.message || 'Registration failed.')
     } finally {

@@ -129,10 +129,14 @@ export default function Composer() {
   const [youtubeTitle, setYoutubeTitle] = useState('')
   const [youtubeTags, setYoutubeTags] = useState('')
   const [youtubePrivacy, setYoutubePrivacy] = useState<'public' | 'unlisted' | 'private'>('public')
+  const [youtubeThumbnailFile, setYoutubeThumbnailFile] = useState<File | null>(null)
+  const [youtubeThumbnailPreview, setYoutubeThumbnailPreview] = useState<string | null>(null)
+  const [youtubeThumbnailUrl, setYoutubeThumbnailUrl] = useState('')
 
   const fileInputRef = useRef<HTMLInputElement>(null)
   const docInputRef = useRef<HTMLInputElement>(null)
   const videoInputRef = useRef<HTMLInputElement>(null)
+  const youtubeThumbnailInputRef = useRef<HTMLInputElement>(null)
 
   // Media selector dialog
   const [mediaDialogOpen, setMediaDialogOpen] = useState(false)
@@ -617,21 +621,57 @@ export default function Composer() {
             const resolvedTitle = youtubeTitle.trim() || content.trim().split('\n')[0].slice(0, 90)
             const isShort = youtubeVideoType === 'short'
 
+            let finalThumbnailUrl = youtubeThumbnailUrl.trim()
+            if (!finalThumbnailUrl && youtubeThumbnailFile) {
+              try {
+                const thumbFd = new FormData()
+                thumbFd.append('file', youtubeThumbnailFile)
+                const thumbUpRes = await api.post('/media/upload', thumbFd, {
+                  headers: { 'Content-Type': 'multipart/form-data' },
+                })
+                finalThumbnailUrl = thumbUpRes.data?.url || thumbUpRes.data?.media?.url || ''
+              } catch {
+                // Fall back to multipart thumbnail upload below
+              }
+            }
+
             let ytRes
             if (finalVideoUrl) {
-              ytRes = await api.post('/social/youtube/publish', {
-                title: resolvedTitle,
-                description: content,
-                contentText: content,
-                postType: isShort ? 'SHORT' : 'VIDEO',
-                isShort,
-                privacyStatus: youtubePrivacy,
-                tags: parsedTags,
-                mediaUrl: finalVideoUrl,
-              })
+              if (youtubeThumbnailFile && !finalThumbnailUrl) {
+                const ytFd = new FormData()
+                ytFd.append('mediaUrl', finalVideoUrl)
+                ytFd.append('thumbnail', youtubeThumbnailFile)
+                ytFd.append('title', resolvedTitle)
+                ytFd.append('description', content)
+                ytFd.append('contentText', content)
+                ytFd.append('postType', isShort ? 'SHORT' : 'VIDEO')
+                ytFd.append('isShort', String(isShort))
+                ytFd.append('privacyStatus', youtubePrivacy)
+                ytFd.append('tags', JSON.stringify(parsedTags))
+                ytRes = await api.post('/social/youtube/publish', ytFd, {
+                  headers: { 'Content-Type': 'multipart/form-data' },
+                })
+              } else {
+                ytRes = await api.post('/social/youtube/publish', {
+                  title: resolvedTitle,
+                  description: content,
+                  contentText: content,
+                  postType: isShort ? 'SHORT' : 'VIDEO',
+                  isShort,
+                  privacyStatus: youtubePrivacy,
+                  tags: parsedTags,
+                  mediaUrl: finalVideoUrl,
+                  ...(finalThumbnailUrl ? { thumbnailUrl: finalThumbnailUrl } : {}),
+                })
+              }
             } else if (videoFile) {
               const ytFd = new FormData()
               ytFd.append('video', videoFile)
+              if (youtubeThumbnailFile) {
+                ytFd.append('thumbnail', youtubeThumbnailFile)
+              } else if (finalThumbnailUrl) {
+                ytFd.append('thumbnailUrl', finalThumbnailUrl)
+              }
               ytFd.append('title', resolvedTitle)
               ytFd.append('description', content)
               ytFd.append('contentText', content)
@@ -652,6 +692,9 @@ export default function Composer() {
                 ? `YouTube Short published!${publishedUrl ? ` (${publishedUrl})` : ''}`
                 : `YouTube video published!${publishedUrl ? ` (${publishedUrl})` : ''}`
             )
+            if (ytRes.data?.result?.thumbnailError) {
+              toast.warning(`Video published, but custom thumbnail could not be set: ${ytRes.data.result.thumbnailError}`)
+            }
             publishedAny = true
           } catch (ytErr: any) {
             toast.error(ytErr.response?.data?.message || ytErr.message || 'YouTube publishing failed')
@@ -756,6 +799,11 @@ export default function Composer() {
       setVideoFile(null)
       setVideoPreview(null)
       setVideoUrl('')
+      setYoutubeThumbnailFile(null)
+      setYoutubeThumbnailPreview(null)
+      setYoutubeThumbnailUrl('')
+      setYoutubeTitle('')
+      setYoutubeTags('')
       setLinkUrl('')
       setLinkTitle('')
       setLinkDesc('')
@@ -1208,6 +1256,80 @@ export default function Composer() {
                       onChange={(e) => setYoutubeTags(e.target.value)}
                       className="mt-1"
                     />
+                  </div>
+                  <div className="space-y-2 pt-1">
+                    <Label className="text-xs">Custom Thumbnail (Optional, JPG/PNG/WebP ≤ 2 MB)</Label>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <input
+                        ref={youtubeThumbnailInputRef}
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp,image/gif"
+                        className="hidden"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0]
+                          if (!file) return
+                          if (file.size > 2 * 1024 * 1024) {
+                            toast.error('YouTube thumbnail must be 2 MB or smaller')
+                            return
+                          }
+                          setYoutubeThumbnailFile(file)
+                          setYoutubeThumbnailUrl('')
+                          setYoutubeThumbnailPreview(URL.createObjectURL(file))
+                        }}
+                      />
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-8 text-xs gap-1.5"
+                        onClick={() => youtubeThumbnailInputRef.current?.click()}
+                      >
+                        <ImageIcon className="h-3.5 w-3.5" />
+                        Upload Thumbnail
+                      </Button>
+                      {youtubeThumbnailFile && (
+                        <Badge variant="secondary" className="gap-1.5 items-center text-xs">
+                          {youtubeThumbnailFile.name}
+                          <X
+                            className="h-3 w-3 cursor-pointer"
+                            onClick={() => {
+                              setYoutubeThumbnailFile(null)
+                              setYoutubeThumbnailPreview(null)
+                            }}
+                          />
+                        </Badge>
+                      )}
+                    </div>
+                    <Input
+                      placeholder="Or paste Thumbnail Image URL (https://...)"
+                      value={youtubeThumbnailUrl}
+                      onChange={(e) => {
+                        setYoutubeThumbnailUrl(e.target.value)
+                        setYoutubeThumbnailPreview(e.target.value || null)
+                        setYoutubeThumbnailFile(null)
+                      }}
+                      className="h-8 text-xs"
+                    />
+                    {youtubeThumbnailPreview && (
+                      <div className="relative rounded-md overflow-hidden border w-48 aspect-video bg-muted">
+                        <img
+                          src={youtubeThumbnailPreview}
+                          alt="YouTube thumbnail preview"
+                          className="w-full h-full object-cover"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setYoutubeThumbnailFile(null)
+                            setYoutubeThumbnailPreview(null)
+                            setYoutubeThumbnailUrl('')
+                          }}
+                          className="absolute top-1 right-1 bg-black/70 text-white rounded-full p-0.5 hover:bg-black/90"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </div>
+                    )}
                   </div>
                 </div>
               </CardContent>

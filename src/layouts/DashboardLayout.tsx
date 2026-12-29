@@ -1,8 +1,10 @@
 import { useState, useEffect } from 'react'
 import { NavLink, Outlet, Link } from 'react-router-dom'
 import { useAuth } from '@/lib/auth'
+import { useTheme } from '@/components/ThemeProvider'
 import { UserNav } from '@/components/UserNav'
 import { QuotaTracker } from '@/components/QuotaTracker'
+import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import api from '@/lib/api'
 import {
@@ -16,7 +18,6 @@ import {
   Menu,
   X,
   Zap,
-  Bot,
   Sparkles,
   Inbox,
   Megaphone,
@@ -29,41 +30,53 @@ import {
   Layers,
   Rss,
   Webhook,
+  Plug,
+  Sun,
+  Moon,
+  Plus,
+  PanelLeftClose,
+  PanelLeftOpen,
 } from 'lucide-react'
 
 const baseSections = [
   {
-    label: 'Overview',
+    label: 'Workspace',
     items: [
-      { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, exact: true },
+      { href: '/dashboard', label: 'Overview', icon: LayoutDashboard, exact: true },
+      { href: '/dashboard/calendar', label: 'Calendar', icon: Calendar },
+      { href: '/dashboard/composer', label: 'Studio Composer', icon: PenLine },
+      { href: '/dashboard/queue', label: 'Posts & Queue', icon: ListOrdered },
       { href: '/dashboard/analytics', label: 'Analytics', icon: BarChart3 },
       { href: '/dashboard/competitors', label: 'Competitors', icon: BarChart3 },
       { href: '/dashboard/inbox', label: 'Inbox', icon: Inbox },
     ],
   },
   {
-    label: 'Content',
+    label: 'Creation & Assets',
     items: [
-      { href: '/dashboard/composer', label: 'Composer', icon: PenLine },
       { href: '/dashboard/ai-studio', label: 'AI Studio', icon: Sparkles },
       { href: '/dashboard/media', label: 'Media Library', icon: Image },
-      { href: '/dashboard/calendar', label: 'Calendar', icon: Calendar },
-      { href: '/dashboard/queue', label: 'Queue & History', icon: ListOrdered },
-      { href: '/dashboard/campaigns', label: 'Campaigns', icon: Megaphone },
       { href: '/dashboard/sets', label: 'Sets & Signatures', icon: Layers },
+      { href: '/dashboard/campaigns', label: 'Campaigns', icon: Megaphone },
       { href: '/dashboard/bio', label: 'Link in Bio', icon: Link2 },
     ],
   },
   {
-    label: 'Workspace',
+    label: 'Channels & Rules',
     items: [
-      { href: '/dashboard/business', label: 'Business Profile', icon: Building2 },
-      { href: '/dashboard/connect', label: 'Connect Platforms', icon: Link2 },
-      { href: '/dashboard/automation', label: 'Automation', icon: Zap },
+      { href: '/dashboard/connect', label: 'Channels', icon: Link2 },
+      { href: '/dashboard/plugs', label: 'Engagement Plugs', icon: Plug },
       { href: '/dashboard/autopost', label: 'RSS Autopost', icon: Rss },
+      { href: '/dashboard/automation', label: 'Automation', icon: Zap },
       { href: '/dashboard/developer', label: 'Webhooks & API', icon: Webhook },
-      { href: '/dashboard/team', label: 'Team', icon: Users },
-      { href: '/dashboard/billing', label: 'Billing & Plans', icon: CreditCard },
+    ],
+  },
+  {
+    label: 'Organization',
+    items: [
+      { href: '/dashboard/business', label: 'Brand Profile', icon: Building2 },
+      { href: '/dashboard/team', label: 'Team & Roles', icon: Users },
+      { href: '/dashboard/billing', label: 'Billing', icon: CreditCard },
       { href: '/dashboard/settings', label: 'Settings', icon: Settings },
     ],
   },
@@ -71,9 +84,11 @@ const baseSections = [
 
 export default function DashboardLayout() {
   const [sidebarOpen, setSidebarOpen] = useState(false)
+  const [collapsed, setCollapsed] = useState(false)
   const [unreadCount, setUnreadCount] = useState(0)
   const [announcement, setAnnouncement] = useState<any>(null)
   const { isSuperAdmin } = useAuth()
+  const { theme, toggleTheme } = useTheme()
 
   useEffect(() => {
     api.get('/notifications?unreadOnly=true')
@@ -97,58 +112,73 @@ export default function DashboardLayout() {
     : baseSections
 
   return (
-    <div className="flex h-screen overflow-hidden bg-background">
+    <div className="flex h-screen overflow-hidden bg-background text-foreground">
       {sidebarOpen && (
         <div
-          className="fixed inset-0 z-40 bg-black/50 lg:hidden"
+          className="fixed inset-0 z-40 bg-black/60 backdrop-blur-sm lg:hidden"
           onClick={() => setSidebarOpen(false)}
         />
       )}
 
       <aside
         className={cn(
-          'fixed inset-y-0 left-0 z-50 flex w-64 flex-col border-r bg-card transition-transform duration-200 lg:static lg:translate-x-0',
+          'fixed inset-y-0 left-0 z-50 flex flex-col border-r bg-card transition-all duration-200 lg:static lg:translate-x-0',
+          collapsed ? 'w-[68px]' : 'w-60',
           sidebarOpen ? 'translate-x-0' : '-translate-x-full'
         )}
       >
-        <div className="flex h-14 items-center gap-2 border-b px-4">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary">
-            <Bot className="h-5 w-5 text-primary-foreground" />
-          </div>
-          <span className="font-bold text-lg tracking-tight">Cortex AI</span>
+        <div className="flex h-13 items-center justify-between border-b px-3.5 py-2.5">
+          <Link to="/dashboard" className="flex items-center gap-2.5 overflow-hidden">
+            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground">
+              <Layers className="h-4 w-4" />
+            </div>
+            {!collapsed && <span className="font-bold text-sm tracking-tight truncate">Cortex AI</span>}
+          </Link>
           <button
-            className="ml-auto lg:hidden"
+            type="button"
+            onClick={() => setCollapsed((c) => !c)}
+            className="hidden lg:flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+            title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          >
+            {collapsed ? <PanelLeftOpen className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}
+          </button>
+          <button
+            className="lg:hidden"
             onClick={() => setSidebarOpen(false)}
             aria-label="Close navigation"
           >
-            <X className="h-5 w-5" />
+            <X className="h-4 w-4" />
           </button>
         </div>
 
-        <nav className="flex-1 overflow-y-auto p-3 space-y-4">
+        <nav className="flex-1 overflow-y-auto p-2 space-y-4">
           {sections.map((section) => (
             <div key={section.label}>
-              <p className="mb-1 px-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                {section.label}
-              </p>
+              {!collapsed && (
+                <p className="mb-1 px-2.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                  {section.label}
+                </p>
+              )}
               <div className="space-y-0.5">
                 {section.items.map((item) => (
                   <NavLink
                     key={item.href}
                     to={item.href}
-                    end={'exact' in item ? item.exact : false}
+                    end={item.exact}
                     onClick={() => setSidebarOpen(false)}
+                    title={item.label}
                     className={({ isActive }) =>
                       cn(
-                        'flex items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors',
+                        'flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-[13px] font-medium transition-colors',
+                        collapsed && 'justify-center px-2',
                         isActive
-                          ? 'bg-primary/10 text-primary font-medium'
+                          ? 'bg-primary text-primary-foreground'
                           : 'text-muted-foreground hover:bg-accent hover:text-foreground'
                       )
                     }
                   >
                     <item.icon className="h-4 w-4 shrink-0" />
-                    {item.label}
+                    {!collapsed && <span className="truncate">{item.label}</span>}
                   </NavLink>
                 ))}
               </div>
@@ -156,29 +186,46 @@ export default function DashboardLayout() {
           ))}
         </nav>
 
-        <div className="p-3 space-y-3 border-t">
-          <QuotaTracker />
-        </div>
+        {!collapsed && (
+          <div className="p-2.5 border-t">
+            <QuotaTracker />
+          </div>
+        )}
       </aside>
 
       <div className="flex flex-1 flex-col overflow-hidden">
-        <header className="flex h-14 items-center gap-4 border-b bg-card px-4">
+        <header className="flex h-13 items-center gap-3 border-b bg-card px-4 py-2">
           <button
-            className="lg:hidden"
+            className="lg:hidden rounded-md p-1.5 hover:bg-accent"
             onClick={() => setSidebarOpen(true)}
             aria-label="Open navigation"
           >
-            <Menu className="h-5 w-5" />
+            <Menu className="h-4 w-4" />
           </button>
           <div className="flex-1" />
+          <Link to="/dashboard/composer">
+            <Button size="sm" className="h-8 gap-1.5 text-xs font-medium">
+              <Plus className="h-3.5 w-3.5" /> Create Post
+            </Button>
+          </Link>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            onClick={toggleTheme}
+            className="h-8 w-8 text-muted-foreground hover:text-foreground"
+            title={theme === 'dark' ? 'Switch to Light theme' : 'Switch to Dark theme'}
+          >
+            {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+          </Button>
           <Link
             to="/dashboard/inbox"
-            className="relative rounded-md p-2 text-muted-foreground hover:bg-accent hover:text-foreground"
+            className="relative rounded-md p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground"
             aria-label="Notifications and Inbox"
           >
             <Bell className="h-4 w-4" />
             {unreadCount > 0 && (
-              <span className="absolute right-1 top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-bold text-destructive-foreground">
+              <span className="absolute right-0.5 top-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-bold text-destructive-foreground">
                 {unreadCount > 9 ? '9+' : unreadCount}
               </span>
             )}

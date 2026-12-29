@@ -4,8 +4,7 @@ import { useAuth } from '@/lib/auth'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
-import { Bot, Loader2 } from 'lucide-react'
+import { Layers, Loader2, Check } from 'lucide-react'
 import { toast } from 'sonner'
 
 export default function Register() {
@@ -18,8 +17,8 @@ export default function Register() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (password.length < 6) {
-      toast.error('Password must be at least 6 characters.')
+    if (password.length < 8) {
+      toast.error('Password must be at least 8 characters.')
       return
     }
     setLoading(true)
@@ -34,76 +33,82 @@ export default function Register() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-background to-muted p-4">
-      <div className="w-full max-w-md space-y-6">
-        <div className="flex flex-col items-center gap-2 text-center">
-          <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-primary">
-            <Bot className="h-7 w-7 text-primary-foreground" />
+    <div className="min-h-screen grid lg:grid-cols-2 bg-background text-foreground">
+      <div className="flex flex-col justify-center px-6 py-12 sm:px-12 lg:px-16 max-w-lg mx-auto w-full">
+        <Link to="/" className="flex items-center gap-2.5 mb-10 w-fit">
+          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+            <Layers className="h-4 w-4" />
           </div>
-          <h1 className="text-2xl font-bold">SocialSync</h1>
-          <p className="text-muted-foreground text-sm">Create your account to get started</p>
+          <span className="font-bold text-lg tracking-tight">Cortex AI</span>
+        </Link>
+
+        <div className="space-y-1.5 mb-8">
+          <h1 className="text-3xl font-bold tracking-tight">Create workspace</h1>
+          <p className="text-sm text-muted-foreground">Set up your Cortex AI publishing account in seconds.</p>
         </div>
 
-        <Card>
-          <CardHeader>
-            <CardTitle>Create account</CardTitle>
-            <CardDescription>Fill in the details below to register</CardDescription>
-          </CardHeader>
-          <form onSubmit={handleSubmit}>
-            <CardContent className="space-y-4">
-              <div className="space-y-2">
-                <Label htmlFor="name">Full Name</Label>
-                <Input
-                  id="name"
-                  type="text"
-                  placeholder="John Doe"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  required
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="email">Email</Label>
-                <Input
-                  id="email"
-                  type="email"
-                  placeholder="you@example.com"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  required
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="password">Password</Label>
-                <Input
-                  id="password"
-                  type="password"
-                  placeholder="At least 6 characters"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  required
-                  minLength={6}
-                />
-              </div>
-            </CardContent>
-            <CardFooter className="flex flex-col gap-3">
-              <Button type="submit" className="w-full" disabled={loading}>
-                {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                Create Account
-              </Button>
-              <p className="text-sm text-muted-foreground text-center">
-                Already have an account?{' '}
-                <Link to="/login" className="text-primary hover:underline font-medium">
-                  Sign in
-                </Link>
-              </p>
-              <p className="text-xs text-muted-foreground text-center">
-                By creating an account, you agree to our{' '}
-                <Link to="/terms" className="text-primary hover:underline">Terms of Service</Link>.
-              </p>
-            </CardFooter>
-          </form>
-        </Card>
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div className="space-y-1.5">
+            <Label htmlFor="name" className="text-xs font-medium">Full Name</Label>
+            <Input id="name" type="text" placeholder="Alex Rivera" value={name} onChange={(e) => setName(e.target.value)} required className="h-10" />
+          </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor="email" className="text-xs font-medium">Work Email</Label>
+            <Input id="email" type="email" placeholder="alex@company.com" value={email} onChange={(e) => setEmail(e.target.value)} required className="h-10" />
+          </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor="password" className="text-xs font-medium">Password</Label>
+            <Input
+              id="password"
+              type="password"
+              placeholder="Minimum 8 characters"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              required
+              minLength={8}
+              className="h-10"
+            />
+          </div>
+
+          <Button type="submit" className="w-full h-10 font-medium" disabled={loading}>
+            {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+            Create Account
+          </Button>
+        </form>
+
+        <div className="mt-6 space-y-2 text-center text-xs text-muted-foreground">
+          <p>
+            Already have an account?{' '}
+            <Link to="/login" className="text-primary hover:underline font-medium">Sign in</Link>
+          </p>
+          <p>
+            By registering, you agree to our <Link to="/terms" className="underline">Terms of Service</Link> and{' '}
+            <Link to="/privacy" className="underline">Privacy Policy</Link>.
+          </p>
+        </div>
+      </div>
+
+      <div className="hidden lg:flex flex-col justify-center border-l bg-card p-12">
+        <div className="max-w-md space-y-5">
+          <p className="text-xs font-mono uppercase tracking-wider text-primary">Included in every workspace</p>
+          <h2 className="text-2xl font-bold tracking-tight">Built for agencies, creators, and teams.</h2>
+          <ul className="space-y-3 text-sm text-muted-foreground">
+            {[
+              'Direct OAuth integrations for YouTube, TikTok, Instagram, Facebook & LinkedIn',
+              '25+ additional publishing channels, communities & newsletter providers',
+              'RSS blog autoposting, content sets, signatures & engagement plugs',
+              'AES-256-GCM encrypted OAuth token vault & role-based workspace isolation',
+              'Outbound HMAC webhooks & x-api-key support for n8n and Make',
+            ].map((line) => (
+              <li key={line} className="flex items-start gap-2.5">
+                <Check className="h-4 w-4 text-primary shrink-0 mt-0.5" />
+                <span>{line}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
       </div>
     </div>
   )

@@ -526,8 +526,8 @@ export default function Connect() {
                         className="w-full h-8 text-xs"
                         disabled={!ep.configured}
                         onClick={() => {
-                          const token = localStorage.getItem('cortex_token')
-                          window.location.href = `${API_URL}/social/ext/${ep.platform}/connect?token=${encodeURIComponent(token || '')}`
+                          const token = localStorage.getItem('token') || ''
+                          window.location.href = `${API_URL}/social/ext/${ep.platform}/connect?token=${encodeURIComponent(token)}`
                         }}
                       >
                         {ep.configured ? `Connect ${ep.label} (OAuth)` : `Set ${ep.envVars?.join(', ') || 'API Keys'} in .env`}

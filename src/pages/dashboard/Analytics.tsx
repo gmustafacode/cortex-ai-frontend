@@ -200,7 +200,7 @@ export default function Analytics() {
       const url = window.URL.createObjectURL(new Blob([res.data], { type: 'application/pdf' }))
       const link = document.createElement('a')
       link.href = url
-      link.download = `socialsync-analytics-${period}.pdf`
+      link.download = `cortex-ai-analytics-${period}.pdf`
       document.body.appendChild(link)
       link.click()
       link.remove()

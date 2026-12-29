@@ -10,14 +10,17 @@ import {
   FileText,
   Send,
   Clock,
-  TrendingUp,
+  Layers,
   PenLine,
   RefreshCw,
   CheckCircle,
   XCircle,
   AlertCircle,
-  Zap,
-  ArrowUpRight,
+  Sparkles,
+  Calendar,
+  Link2,
+  ArrowRight,
+  Copy,
 } from 'lucide-react'
 import { formatDistanceToNow } from 'date-fns'
 import { toast } from 'sonner'
@@ -34,6 +37,7 @@ interface Post {
   content: string
   status: string
   platforms: string[]
+  platform?: string
   postType?: string
   createdAt: string
   scheduledFor?: string
@@ -41,28 +45,32 @@ interface Post {
   lastError?: string
 }
 
-const statusConfig: Record<string, { label: string; variant: 'default' | 'success' | 'warning' | 'destructive' | 'outline'; icon: React.ElementType; tone: string }> = {
-  published: { label: 'Published', variant: 'success', icon: CheckCircle, tone: 'text-emerald-600 bg-emerald-50 border-emerald-200' },
-  scheduled: { label: 'Scheduled', variant: 'warning', icon: Clock, tone: 'text-amber-700 bg-amber-50 border-amber-200' },
-  queued: { label: 'Queued', variant: 'outline', icon: AlertCircle, tone: 'text-indigo-700 bg-indigo-50 border-indigo-200' },
-  approved: { label: 'Approved', variant: 'outline', icon: CheckCircle, tone: 'text-sky-700 bg-sky-50 border-sky-200' },
-  pending: { label: 'Pending', variant: 'warning', icon: Clock, tone: 'text-orange-700 bg-orange-50 border-orange-200' },
-  failed: { label: 'Failed', variant: 'destructive', icon: XCircle, tone: 'text-rose-700 bg-rose-50 border-rose-200' },
-  draft: { label: 'Draft', variant: 'secondary' as any, icon: FileText, tone: 'text-slate-600 bg-slate-50 border-slate-200' },
+const statusConfig: Record<string, { label: string; badgeClass: string; icon: React.ElementType }> = {
+  published: { label: 'Published', badgeClass: 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30', icon: CheckCircle },
+  scheduled: { label: 'Scheduled', badgeClass: 'bg-amber-500/15 text-amber-400 border-amber-500/30', icon: Clock },
+  queued: { label: 'Queued', badgeClass: 'bg-primary/15 text-primary border-primary/30', icon: AlertCircle },
+  approved: { label: 'Approved', badgeClass: 'bg-sky-500/15 text-sky-400 border-sky-500/30', icon: CheckCircle },
+  pending: { label: 'Awaiting Approval', badgeClass: 'bg-orange-500/15 text-orange-400 border-orange-500/30', icon: Clock },
+  awaiting_approval: { label: 'Awaiting Approval', badgeClass: 'bg-orange-500/15 text-orange-400 border-orange-500/30', icon: Clock },
+  failed: { label: 'Failed', badgeClass: 'bg-destructive/15 text-destructive border-destructive/30', icon: XCircle },
+  needs_action: { label: 'Needs Action', badgeClass: 'bg-destructive/15 text-destructive border-destructive/30', icon: XCircle },
+  draft: { label: 'Draft', badgeClass: 'bg-muted text-muted-foreground border-border', icon: FileText },
 }
 
 export default function Dashboard() {
   const { user } = useAuth()
   const [stats, setStats] = useState<DashboardStats | null>(null)
   const [posts, setPosts] = useState<Post[]>([])
+  const [accountsCount, setAccountsCount] = useState<number>(0)
   const [loading, setLoading] = useState(true)
   const [triggering, setTriggering] = useState(false)
 
   const fetchData = async () => {
     try {
-      const [analyticsRes, postsRes] = await Promise.all([
+      const [analyticsRes, postsRes, accRes] = await Promise.all([
         api.get('/analytics'),
         api.get('/posts?limit=100'),
+        api.get('/social/accounts'),
       ])
       const a = analyticsRes.data
       setStats({
@@ -71,16 +79,21 @@ export default function Dashboard() {
         scheduledPosts: a.totals?.scheduled ?? 0,
         queuedPosts: a.totals?.queued ?? 0,
       })
+      setAccountsCount(Array.isArray(accRes.data) ? accRes.data.length : 0)
       const regularPosts: Post[] = Array.isArray(postsRes.data?.posts) ? postsRes.data.posts : []
       const scheduledPosts: Post[] = Array.isArray(postsRes.data?.scheduledPosts) ? postsRes.data.scheduledPosts : []
       const merged = new Map<string, Post>()
-        ;[...regularPosts, ...scheduledPosts].forEach((post) => merged.set(post._id, post))
-      setPosts(Array.from(merged.values()).sort((a, b) => {
-        const dateFor = (post: Post) => post.publishedAt || post.scheduledFor || post.createdAt
-        return new Date(dateFor(b)).getTime() - new Date(dateFor(a)).getTime()
-      }).slice(0, 5))
+      ;[...regularPosts, ...scheduledPosts].forEach((post) => merged.set(post._id, post))
+      setPosts(
+        Array.from(merged.values())
+          .sort((x, y) => {
+            const dateFor = (p: Post) => p.publishedAt || p.scheduledFor || p.createdAt
+            return new Date(dateFor(y)).getTime() - new Date(dateFor(x)).getTime()
+          })
+          .slice(0, 8)
+      )
     } catch {
-      toast.error('Failed to load dashboard data')
+      toast.error('Failed to load workspace overview')
     } finally {
       setLoading(false)
     }
@@ -92,109 +105,172 @@ export default function Dashboard() {
     setTriggering(true)
     try {
       await api.post('/ai/batch')
-      toast.success('AI content generation triggered!')
-      setTimeout(fetchData, 2000)
+      toast.success('AI draft batch queued for review')
+      setTimeout(fetchData, 1500)
     } catch {
-      toast.error('Failed to trigger AI generation')
+      toast.error('Failed to generate AI batch')
     } finally {
       setTriggering(false)
     }
   }
 
+  const duplicatePost = async (id: string) => {
+    try {
+      await api.post(`/posts/${id}/duplicate`)
+      toast.success('Post duplicated as draft')
+      fetchData()
+    } catch {
+      toast.error('Failed to duplicate post')
+    }
+  }
+
   return (
-    <div className="min-h-full bg-[radial-gradient(circle_at_top_right,_rgba(37,99,235,0.12),_transparent_34%),linear-gradient(180deg,_#f8fbff_0%,_hsl(var(--background))_38%)] p-4 sm:p-6 lg:p-8 space-y-6">
-      <div className="relative overflow-hidden rounded-2xl border border-blue-100 bg-white/90 p-6 shadow-sm sm:p-8">
-        <div className="relative z-10 max-w-2xl">
-          <p className="mb-3 text-xs font-semibold uppercase tracking-[0.18em] text-blue-600">Your command center</p>
-          <h1 className="text-3xl font-bold tracking-tight text-slate-950 sm:text-4xl">Welcome back, {user?.name?.split(' ')[0]}</h1>
-          <p className="mt-3 max-w-xl text-slate-600">Here's what's happening with your social media.</p>
+    <div className="p-5 sm:p-6 max-w-7xl mx-auto space-y-6">
+      {/* Studio Toolbar Header */}
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b pb-5">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight">
+            {user?.workspace?.name || `${user?.name?.split(' ')[0] || 'Workspace'} Studio`}
+          </h1>
+          <p className="text-sm text-muted-foreground mt-0.5">
+            {accountsCount} connected channel{accountsCount === 1 ? '' : 's'} · {stats?.scheduledPosts ?? 0} scheduled
+          </p>
         </div>
-        <div className="absolute -right-10 -top-16 h-48 w-48 rounded-full border-[24px] border-blue-100/80" />
-        <div className="absolute bottom-5 right-8 hidden items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 sm:flex"><span className="h-2 w-2 rounded-full bg-emerald-500" /> Workspace ready</div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="outline" size="sm" onClick={fetchData} className="h-8 text-xs gap-1.5">
+            <RefreshCw className="h-3.5 w-3.5" /> Refresh
+          </Button>
+          <Button variant="outline" size="sm" onClick={triggerAI} disabled={triggering} className="h-8 text-xs gap-1.5">
+            <Sparkles className="h-3.5 w-3.5" /> {triggering ? 'Generating...' : 'AI Draft Batch'}
+          </Button>
+          <Link to="/dashboard/calendar">
+            <Button variant="outline" size="sm" className="h-8 text-xs gap-1.5">
+              <Calendar className="h-3.5 w-3.5" /> Calendar
+            </Button>
+          </Link>
+          <Link to="/dashboard/composer">
+            <Button size="sm" className="h-8 text-xs gap-1.5">
+              <PenLine className="h-3.5 w-3.5" /> New Post
+            </Button>
+          </Link>
+        </div>
       </div>
 
-      {/* Stat cards */}
+      {/* Onboarding Checklist when no accounts connected */}
+      {!loading && accountsCount === 0 && (
+        <Card className="border-primary/40 bg-card">
+          <CardHeader className="pb-3">
+            <CardTitle className="text-base flex items-center gap-2">
+              <Layers className="h-4 w-4 text-primary" /> Complete Workspace Setup
+            </CardTitle>
+            <CardDescription>Connect your first social channel to start scheduling and publishing.</CardDescription>
+          </CardHeader>
+          <CardContent className="grid gap-3 sm:grid-cols-3">
+            <Link to="/dashboard/connect" className="border rounded-lg p-3 hover:border-primary transition-colors flex items-center justify-between">
+              <div>
+                <p className="text-sm font-medium">1. Connect a Channel</p>
+                <p className="text-xs text-muted-foreground">YouTube, TikTok, Instagram, Facebook, LinkedIn</p>
+              </div>
+              <ArrowRight className="h-4 w-4 text-muted-foreground" />
+            </Link>
+            <Link to="/dashboard/business" className="border rounded-lg p-3 hover:border-primary transition-colors flex items-center justify-between">
+              <div>
+                <p className="text-sm font-medium">2. Add Brand Profile</p>
+                <p className="text-xs text-muted-foreground">Set tone, products &amp; target audience</p>
+              </div>
+              <ArrowRight className="h-4 w-4 text-muted-foreground" />
+            </Link>
+            <Link to="/dashboard/composer" className="border rounded-lg p-3 hover:border-primary transition-colors flex items-center justify-between">
+              <div>
+                <p className="text-sm font-medium">3. Schedule First Post</p>
+                <p className="text-xs text-muted-foreground">Preview &amp; publish across channels</p>
+              </div>
+              <ArrowRight className="h-4 w-4 text-muted-foreground" />
+            </Link>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Clean KPI Row */}
       <div className="grid gap-4 grid-cols-2 lg:grid-cols-4">
         {[
-          { label: 'Total Posts', value: stats?.totalPosts, icon: FileText, color: 'text-blue-500' },
-          { label: 'Published', value: stats?.publishedPosts, icon: Send, color: 'text-green-500' },
-          { label: 'Scheduled', value: stats?.scheduledPosts, icon: Clock, color: 'text-yellow-500' },
-          { label: 'Queued', value: stats?.queuedPosts, icon: TrendingUp, color: 'text-purple-500' },
-        ].map((stat) => (
-          <Card key={stat.label} className="overflow-hidden border-slate-200/80 shadow-sm transition-shadow hover:shadow-md">
-            <CardHeader className="flex flex-row items-center justify-between pb-2">
-              <CardTitle className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{stat.label}</CardTitle>
-              <div className={`rounded-lg bg-slate-50 p-2 ${stat.color}`}><stat.icon className="h-4 w-4" /></div>
-            </CardHeader>
-            <CardContent>
-              {loading ? (
-                <Skeleton className="h-8 w-16" />
-              ) : (
-                <div className="text-3xl font-bold tracking-tight text-slate-950">{stat.value ?? 0}</div>
-              )}
+          { label: 'Total Posts', value: stats?.totalPosts ?? 0, icon: FileText },
+          { label: 'Published', value: stats?.publishedPosts ?? 0, icon: Send },
+          { label: 'Scheduled', value: stats?.scheduledPosts ?? 0, icon: Clock },
+          { label: 'Connected Channels', value: accountsCount, icon: Link2 },
+        ].map((kpi) => (
+          <Card key={kpi.label}>
+            <CardContent className="p-4 flex items-center justify-between">
+              <div>
+                <p className="text-xs font-medium text-muted-foreground">{kpi.label}</p>
+                {loading ? (
+                  <Skeleton className="h-7 w-12 mt-1" />
+                ) : (
+                  <p className="text-2xl font-bold tracking-tight mt-0.5">{kpi.value}</p>
+                )}
+              </div>
+              <div className="h-9 w-9 rounded-md border bg-muted/40 flex items-center justify-center text-muted-foreground">
+                <kpi.icon className="h-4 w-4" />
+              </div>
             </CardContent>
-            <div className={`h-1 ${stat.color.replace('text-', 'bg-')}`} />
           </Card>
         ))}
       </div>
 
-      {/* Quick Actions */}
-      <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between">
-        <div><p className="font-semibold text-slate-900">Move your next idea forward</p><p className="text-sm text-muted-foreground">Create something new or let your AI workflow take the first pass.</p></div>
-        <div className="flex flex-wrap gap-3">
-          <Button asChild className="shadow-sm">
-            <Link to="/dashboard/composer">
-              <PenLine className="mr-2 h-4 w-4" />
-              Create Post
-            </Link>
-          </Button>
-          <Button variant="outline" onClick={triggerAI} disabled={triggering}>
-            {triggering
-              ? <RefreshCw className="mr-2 h-4 w-4 animate-spin" />
-              : <Zap className="mr-2 h-4 w-4" />
-            }
-            {triggering ? 'Generating...' : 'Trigger AI Batch'}
-          </Button>
-        </div>
-      </div>
-
-      {/* Recent posts */}
-      <Card className="border-slate-200/80 shadow-sm">
-        <CardHeader className="flex flex-row items-end justify-between border-b bg-slate-50/70">
-          <div><CardTitle className="text-xl">Recent Posts</CardTitle><CardDescription className="mt-1">Your five latest posts across every platform and status</CardDescription></div>
-          <Link to="/dashboard/queue" className="hidden items-center gap-1 text-sm font-semibold text-blue-600 hover:text-blue-700 sm:flex">View queue <ArrowUpRight className="h-4 w-4" /></Link>
+      {/* Recent Activity Table */}
+      <Card>
+        <CardHeader className="flex flex-row items-center justify-between py-4">
+          <div>
+            <CardTitle className="text-base">Recent Posts &amp; Queue</CardTitle>
+            <CardDescription className="text-xs">Latest published, scheduled, and pending items across your channels.</CardDescription>
+          </div>
+          <Link to="/dashboard/queue">
+            <Button variant="ghost" size="sm" className="text-xs gap-1">
+              View all <ArrowRight className="h-3.5 w-3.5" />
+            </Button>
+          </Link>
         </CardHeader>
-        <CardContent>
+        <CardContent className="p-0">
           {loading ? (
-            <div className="space-y-3">
-              {[1, 2, 3].map((i) => <Skeleton key={i} className="h-16 w-full" />)}
+            <div className="p-6 space-y-2">
+              {[1, 2, 3].map((i) => <Skeleton key={i} className="h-12 w-full" />)}
             </div>
           ) : posts.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-12 text-center">
-              <FileText className="h-10 w-10 text-muted-foreground mb-3" />
-              <p className="text-muted-foreground">No posts yet.</p>
-              <Button asChild variant="link" className="mt-2">
-                <Link to="/dashboard/composer">Create your first post</Link>
-              </Button>
+            <div className="py-12 text-center text-sm text-muted-foreground">
+              No posts yet. Open <Link to="/dashboard/composer" className="text-primary hover:underline">Studio Composer</Link> to create your first post.
             </div>
           ) : (
-            <div className="divide-y divide-slate-100">
+            <div className="divide-y">
               {posts.map((post) => {
-                const cfg = statusConfig[post.status] || statusConfig.draft
-                const Icon = cfg.icon
+                const sc = statusConfig[post.status] || statusConfig.draft
+                const Icon = sc.icon
+                const platforms = post.platforms?.length ? post.platforms : post.platform ? [post.platform] : ['general']
                 return (
-                  <div key={post._id} className="flex items-start gap-3 py-4 first:pt-1 last:pb-1">
-                    <div className={`mt-0.5 rounded-lg border p-2 ${cfg.tone}`}><Icon className="h-4 w-4" /></div>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex flex-wrap items-start justify-between gap-2"><p className="line-clamp-2 text-sm font-medium leading-6 text-slate-800">{post.content}</p><span className="text-xs text-muted-foreground">{formatDistanceToNow(new Date(post.publishedAt || post.scheduledFor || post.createdAt), { addSuffix: true })}</span></div>
-                      <div className="flex items-center gap-2 mt-1 flex-wrap">
-                        <Badge variant={cfg.variant as any} className={`text-xs ${cfg.tone}`}>{cfg.label}</Badge>
-                        {post.postType ? <Badge variant="outline" className="text-xs capitalize">{post.postType}</Badge> : null}
-                        {post.platforms?.map((p) => (
-                          <Badge key={p} variant="outline" className="text-xs capitalize">{p}</Badge>
+                  <div key={post._id} className="flex items-center justify-between gap-4 px-5 py-3.5 hover:bg-muted/30 transition-colors">
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <p className="text-sm font-medium truncate">{post.content || '(No text)'}</p>
+                      <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+                        {platforms.map((p) => (
+                          <Badge key={p} variant="outline" className="text-[10px] capitalize py-0 px-1.5">{p}</Badge>
                         ))}
+                        <span>·</span>
+                        <span>{formatDistanceToNow(new Date(post.publishedAt || post.scheduledFor || post.createdAt), { addSuffix: true })}</span>
+                        {post.lastError && <span className="text-destructive truncate max-w-xs">· {post.lastError}</span>}
                       </div>
-                      {post.lastError ? <p className="mt-2 rounded-md border border-rose-100 bg-rose-50 px-2.5 py-1.5 text-xs text-rose-700">Issue: {post.lastError}</p> : null}
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <Badge variant="outline" className={`gap-1 text-[11px] ${sc.badgeClass}`}>
+                        <Icon className="h-3 w-3" /> {sc.label}
+                      </Badge>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-7 w-7 text-muted-foreground hover:text-foreground"
+                        title="Duplicate post"
+                        onClick={() => duplicatePost(post._id)}
+                      >
+                        <Copy className="h-3.5 w-3.5" />
+                      </Button>
                     </div>
                   </div>
                 )

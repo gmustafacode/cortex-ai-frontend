@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
+import { useSearchParams, Link } from 'react-router-dom'
 import api from '@/lib/api'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -10,41 +11,35 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Switch } from '@/components/ui/switch'
 import {
-
-
   Loader2,
-  
-  
   Sparkles,
-  PenLine,
   Send,
   Clock,
-  ChevronRight,
-  ChevronLeft,
   CheckCircle,
   AlertCircle,
   Linkedin,
   Twitter,
   Youtube,
-  RefreshCw,
-  Wand2,
+  Facebook,
+  Instagram,
+  Share2,
   Image as ImageIcon,
   FileText,
   Link as LinkIcon,
   Upload,
-  ExternalLink,
   X,
   FileUp,
   Video,
-  Zap,
-  Scissors,
-  Hash,
-  Lightbulb,
-  Compass,
-  ArrowRight,
-  Search,
   Globe,
+  Search,
+  Plus,
+  Layers,
+  FileSignature,
+  Tag,
+  Trash2,
+  Eye,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
@@ -57,60 +52,81 @@ interface Account {
   picture?: string
 }
 
-interface ModerationResult {
-  safe: boolean
-  flags: string[]
-  score: number
+interface ContentSet {
+  _id: string
+  name: string
+  content: string
+  tags?: string[]
+  mediaUrls?: string[]
 }
 
-type PostFormat = 'text' | 'image' | 'video' | 'article' | 'document'
+interface SignatureItem {
+  _id: string
+  name: string
+  content: string
+  isDefault?: boolean
+}
 
-const formatOptions = [
-  { id: 'text', label: 'Text Thought Leadership', icon: FileText, desc: 'Provocative hooks & insights' },
-  { id: 'image', label: 'Image + Caption', icon: ImageIcon, desc: 'Infographics & visuals' },
-  { id: 'video', label: 'Video + Caption', icon: Video, desc: 'Engaging clips & walkthroughs' },
-  { id: 'article', label: 'Article / Link', icon: LinkIcon, desc: 'Industry news & analysis' },
-  { id: 'document', label: 'Document / PDF Slide Deck', icon: FileUp, desc: 'Multi-page carousels' },
-]
+interface TagItem {
+  _id: string
+  name: string
+  color: string
+}
 
-const DEFAULT_NICHES = [
-  'AI & Autonomous Agents',
-  'Cloud Architecture & DevOps',
-  'Software Engineering & System Design',
-  'Startup Scaling & Venture',
-  'Product Strategy & B2B SaaS',
-]
+interface LibraryAsset {
+  _id: string
+  url: string
+  title?: string
+  resourceType: string
+}
 
-const STEPS = [
-  { label: 'Method', description: 'Creation mode' },
-  { label: 'AI Thought Studio', description: 'Topic & strategy' },
-  { label: 'Polish & Media', description: 'Refine & preview' },
-  { label: 'Publish', description: 'Instant or schedule' },
-]
+const CHAR_LIMITS: Record<string, number> = {
+  x: 280,
+  bluesky: 300,
+  farcaster: 320,
+  threads: 500,
+  mastodon: 500,
+  pinterest: 800,
+  discord: 2000,
+  instagram: 2200,
+  tiktok: 2200,
+  linkedin: 3000,
+  youtube: 5000,
+  facebook: 63206,
+}
+
+function PlatformIcon({ platform, className = 'h-4 w-4' }: { platform: string; className?: string }) {
+  const p = platform.toLowerCase()
+  if (p === 'linkedin') return <Linkedin className={cn(className, 'text-blue-500')} />
+  if (p === 'youtube') return <Youtube className={cn(className, 'text-red-500')} />
+  if (p === 'facebook') return <Facebook className={cn(className, 'text-blue-600')} />
+  if (p === 'instagram') return <Instagram className={cn(className, 'text-pink-500')} />
+  if (p === 'x' || p === 'twitter') return <Twitter className={cn(className, 'text-sky-400')} />
+  return <Share2 className={cn(className, 'text-primary')} />
+}
 
 export default function Composer() {
-  const [step, setStep] = useState(0)
+  const [searchParams] = useSearchParams()
+  const [accounts, setAccounts] = useState<Account[]>([])
+  const [selectedPlatforms, setSelectedPlatforms] = useState<string[]>([])
+  const [customizePerPlatform, setCustomizePerPlatform] = useState(false)
+  const [activeEditPlatform, setActiveEditPlatform] = useState<string>('global')
+  const [platformContents, setPlatformContents] = useState<Record<string, string>>({})
 
-  // Step 0 – method
-  const [method, setMethod] = useState<'ai' | 'manual'>('ai')
-
-  // Step 1 – AI Thought Studio
-  const [niche, setNiche] = useState('AI & Autonomous Agents')
-  const [suggestedTopics, setSuggestedTopics] = useState<string[]>([])
-  const [loadingTopics, setLoadingTopics] = useState(false)
-  const [topic, setTopic] = useState('')
-  const [tone, setTone] = useState('Visionary Thought Leader')
-  const [audience, setAudience] = useState('Founders, CTOs & Engineering Leaders')
-  const [postGoal, setPostGoal] = useState('Provocative Insight & Framework')
-  const [generating, setGenerating] = useState(false)
-  const [generationPhase, setGenerationPhase] = useState('Crafting viral hook...')
-
-  // Step 2 – Format & Content
-  const [postFormat, setPostFormat] = useState<PostFormat>('text')
+  // Main editor content + thread follow-ups
+  const [postFormat, setPostFormat] = useState<'text' | 'image' | 'article' | 'document' | 'video'>('text')
   const [content, setContent] = useState('')
-  const [refiningAction, setRefiningAction] = useState<string | null>(null)
+  const [threadPosts, setThreadPosts] = useState<string[]>([])
+  const [selectedTags, setSelectedTags] = useState<string[]>([])
 
-  // Media states
+  // Sets, Signatures, Tags & Media Library
+  const [sets, setSets] = useState<ContentSet[]>([])
+  const [signatures, setSignatures] = useState<SignatureItem[]>([])
+  const [allTags, setAllTags] = useState<TagItem[]>([])
+  const [newTagName, setNewTagName] = useState('')
+  const [libraryAssets, setLibraryAssets] = useState<LibraryAsset[]>([])
+
+  // Media attachments
   const [imageFile, setImageFile] = useState<File | null>(null)
   const [imagePreview, setImagePreview] = useState<string | null>(null)
   const [imageUrl, setImageUrl] = useState('')
@@ -118,6 +134,7 @@ export default function Composer() {
   const [linkUrl, setLinkUrl] = useState('')
   const [linkTitle, setLinkTitle] = useState('')
   const [linkDesc, setLinkDesc] = useState('')
+  const [linkPreviewLoading, setLinkPreviewLoading] = useState(false)
 
   const [docFile, setDocFile] = useState<File | null>(null)
   const [docTitle, setDocTitle] = useState('')
@@ -125,6 +142,8 @@ export default function Composer() {
   const [videoFile, setVideoFile] = useState<File | null>(null)
   const [videoPreview, setVideoPreview] = useState<string | null>(null)
   const [videoUrl, setVideoUrl] = useState('')
+
+  // YouTube (Shorts & Long Video + Custom Thumbnail)
   const [youtubeVideoType, setYoutubeVideoType] = useState<'video' | 'short'>('video')
   const [youtubeTitle, setYoutubeTitle] = useState('')
   const [youtubeTags, setYoutubeTags] = useState('')
@@ -133,29 +152,41 @@ export default function Composer() {
   const [youtubeThumbnailPreview, setYoutubeThumbnailPreview] = useState<string | null>(null)
   const [youtubeThumbnailUrl, setYoutubeThumbnailUrl] = useState('')
 
+  // Extended channel settings (Reddit, Pinterest, etc.)
+  const [subreddit, setSubreddit] = useState('')
+  const [pinterestBoardId, setPinterestBoardId] = useState('')
+
+  // Inline AI Assistant
+  const [aiOpen, setAiOpen] = useState(false)
+  const [aiPrompt, setAiPrompt] = useState('')
+  const [aiTone, setAiTone] = useState('Professional')
+  const [generatingAi, setGeneratingAi] = useState(false)
+  const [moderating, setModerating] = useState(false)
+  const [modResult, setModResult] = useState<{ approved: boolean; score: number; riskLevel: string; feedback: string } | null>(null)
+
+  // Publish & Scheduling Mode
+  const initialSchedule = searchParams.get('scheduledFor') || ''
+  const [publishMode, setPublishMode] = useState<'now' | 'schedule' | 'queue' | 'draft'>(
+    initialSchedule ? 'schedule' : 'now'
+  )
+  const [scheduledFor, setScheduledFor] = useState(initialSchedule)
+  const [publishing, setPublishing] = useState(false)
+
+  // Media Stock / Library Modal
+  const [mediaDialogOpen, setMediaDialogOpen] = useState(false)
+  const [activeMediaTab, setActiveMediaTab] = useState<'library' | 'unsplash' | 'pexels'>('library')
+  const [mediaSearchQuery, setMediaSearchQuery] = useState('')
+  const [searchingMedia, setSearchingMedia] = useState(false)
+  const [unsplashResults, setUnsplashResults] = useState<Array<{ id: string; url: string; thumb: string; alt: string }>>([])
+  const [pexelsResults, setPexelsResults] = useState<Array<{ id: number; url: string; thumb: string; alt: string }>>([])
+
+  // Preview pane platform selection
+  const [previewPlatform, setPreviewPlatform] = useState<string>('linkedin')
+
   const fileInputRef = useRef<HTMLInputElement>(null)
   const docInputRef = useRef<HTMLInputElement>(null)
   const videoInputRef = useRef<HTMLInputElement>(null)
   const youtubeThumbnailInputRef = useRef<HTMLInputElement>(null)
-
-  // Media selector dialog
-  const [mediaDialogOpen, setMediaDialogOpen] = useState(false)
-  const [activeMediaTab, setActiveMediaTab] = useState<'device' | 'unsplash' | 'pexels'>('unsplash')
-  const [mediaSearchQuery, setMediaSearchQuery] = useState('')
-  const [searchingMedia, setSearchingMedia] = useState(false)
-  const [unsplashResults, setUnsplashResults] = useState<Array<{ id: string; url: string; thumb: string; alt: string; author: string }>>([])
-  const [pexelsResults, setPexelsResults] = useState<Array<{ id: number; url: string; thumb: string; alt: string; photographer: string }>>([])
-
-  // Moderation
-  const [moderating, setModerating] = useState(false)
-  const [modResult, setModResult] = useState<ModerationResult | null>(null)
-
-  // Step 3 – publish
-  const [accounts, setAccounts] = useState<Account[]>([])
-  const [selectedPlatforms, setSelectedPlatforms] = useState<string[]>(['linkedin'])
-  const [publishMode, setPublishMode] = useState<'now' | 'schedule' | 'queue'>('now')
-  const [scheduledFor, setScheduledFor] = useState('')
-  const [publishing, setPublishing] = useState(false)
 
   useEffect(() => {
     api.get('/social/accounts')
@@ -164,327 +195,241 @@ export default function Composer() {
         setAccounts(accs)
         if (accs.length > 0) {
           setSelectedPlatforms(accs.map((a: Account) => a.platform))
+          setPreviewPlatform(accs[0].platform)
         }
       })
-      .catch(() => { })
+      .catch(() => {})
+    api.get('/content-tools/sets').then((r) => setSets(r.data?.sets || [])).catch(() => {})
+    api.get('/content-tools/signatures').then((r) => setSignatures(r.data?.signatures || [])).catch(() => {})
+    api.get('/posts/tags').then((r) => setAllTags(r.data?.tags || [])).catch(() => {})
+    api.get('/media-library').then((r) => setLibraryAssets(r.data?.assets || [])).catch(() => {})
   }, [])
 
-  // Auto-fetch topic suggestions when moving to step 1
-  useEffect(() => {
-    if (step === 1 && suggestedTopics.length === 0) {
-      fetchTopicSuggestions()
-    }
-  }, [step])
-
-  // ─── Fetch AI Topic Suggestions ───────────────────────────────────────
-  const fetchTopicSuggestions = async (customNiche?: string) => {
-    setLoadingTopics(true)
-    try {
-      const res = await api.post('/ai/suggest-topics', { niche: customNiche || niche })
-      if (res.data?.topics && Array.isArray(res.data.topics)) {
-        setSuggestedTopics(res.data.topics)
+  const togglePlatform = (platform: string) => {
+    setSelectedPlatforms((prev) => {
+      const next = prev.includes(platform) ? prev.filter((p) => p !== platform) : [...prev, platform]
+      if (next.length > 0 && !next.includes(previewPlatform)) {
+        setPreviewPlatform(next[0])
       }
-    } catch {
-      // Fallback topics
-      setSuggestedTopics([
-        'The shift from manual social posting to autonomous AI agents',
-        'Why scaling cloud infrastructure before defining AI governance is costly chaos',
-        '3 architecture patterns that modern engineering teams are adopting in 2026',
-        'The hardest mental shifts going from Senior Developer to Tech Lead',
-        'Why clean code without direct business alignment is hidden technical debt'
-      ])
-    } finally {
-      setLoadingTopics(false)
+      return next
+    })
+  }
+
+  const currentText =
+    customizePerPlatform && activeEditPlatform !== 'global'
+      ? (platformContents[activeEditPlatform] ?? content)
+      : content
+
+  const setCurrentText = (val: string) => {
+    if (customizePerPlatform && activeEditPlatform !== 'global') {
+      setPlatformContents((prev) => ({ ...prev, [activeEditPlatform]: val }))
+    } else {
+      setContent(val)
     }
   }
 
-  // ─── AI Generation ────────────────────────────────────────────────────
-  const generateThoughtLeadership = async () => {
-    if (!topic.trim()) { toast.error('Please select or enter a topic'); return }
-    setGenerating(true)
-    setGenerationPhase('Analyzing thought leadership angle...')
+  const getContentForPlatform = (plat: string) => {
+    const base = customizePerPlatform && platformContents[plat]?.trim() ? platformContents[plat] : content
+    if (threadPosts.length === 0) return base
+    return [base, ...threadPosts.filter((t) => t.trim())].join('\n\n')
+  }
 
-    const phaseTimer1 = setTimeout(() => setGenerationPhase('Crafting scroll-stopping hook...'), 800)
-    const phaseTimer2 = setTimeout(() => setGenerationPhase('Structuring actionable framework & insights...'), 1600)
+  const activeCharLimit =
+    customizePerPlatform && activeEditPlatform !== 'global'
+      ? CHAR_LIMITS[activeEditPlatform] || 3000
+      : Math.min(...(selectedPlatforms.map((p) => CHAR_LIMITS[p] || 3000)), 3000)
 
+  const runAiAssistant = async (instruction?: string) => {
+    const prompt = instruction ? `${instruction}:\n\n${currentText || aiPrompt}` : aiPrompt
+    if (!prompt.trim()) return toast.error('Enter a topic or draft text first')
+    setGeneratingAi(true)
     try {
       const res = await api.post('/ai/generate', {
-        topic: `${topic} (Goal: ${postGoal})`,
-        tone,
-        audience,
-        postType: postFormat,
-        platform: 'linkedin'
+        topic: prompt,
+        platform: activeEditPlatform !== 'global' ? activeEditPlatform : selectedPlatforms[0] || 'linkedin',
+        tone: aiTone,
       })
-
-      const generated = res.data.content || res.data.text || ''
-      setContent(generated)
-      toast.success('Thought leadership post generated successfully!')
-      setStep(2)
-
-      // Auto-run moderation check in background
-      api.post('/ai/moderate', { content: generated })
-        .then((mRes) => setModResult(mRes.data))
-        .catch(() => { })
+      const text = res.data?.content || res.data?.post || res.data?.text || ''
+      if (!text) throw new Error('Empty response')
+      setCurrentText(text)
+      toast.success('Draft updated via AI')
     } catch (err: any) {
-      toast.error(err.response?.data?.message || 'AI Generation failed. Please try again.')
+      toast.error(err?.response?.data?.message || 'AI generation failed')
     } finally {
-      clearTimeout(phaseTimer1)
-      clearTimeout(phaseTimer2)
-      setGenerating(false)
+      setGeneratingAi(false)
     }
   }
 
-  // ─── AI Refinements (One-Click Polish) ─────────────────────────────────
-  const refineContent = async (action: 'hook' | 'shorten' | 'expand' | 'hashtags') => {
-    if (!content.trim()) return
-    setRefiningAction(action)
-    try {
-      const res = await api.post('/ai/refine', { content, action })
-      if (res.data?.content) {
-        setContent(res.data.content)
-        const actionLabels: Record<string, string> = {
-          hook: 'Scroll-stopping hook updated!',
-          shorten: 'Post condensed and made punchier!',
-          expand: 'Deepened with actionable frameworks!',
-          hashtags: 'Trending hashtags updated!'
-        }
-        toast.success(actionLabels[action] || 'Post refined!')
-      }
-    } catch {
-      toast.error('Refinement failed')
-    } finally {
-      setRefiningAction(null)
-    }
-  }
-
-  // ─── Image file handler ───────────────────────────────────────────────
-  const handleImageSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
-    if (file) {
-      if (!file.type.startsWith('image/')) {
-        toast.error('Please select a valid image file (PNG, JPG, WEBP)')
-        return
-      }
-      setImageFile(file)
-      setImagePreview(URL.createObjectURL(file))
-      setImageUrl('')
-    }
-  }
-
-  const handleDocSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
-    if (file) {
-      if (file.type !== 'application/pdf' && !file.name.endsWith('.pdf')) {
-        toast.error('Please select a PDF document')
-        return
-      }
-      setDocFile(file)
-      if (!docTitle) setDocTitle(file.name.replace(/\.[^/.]+$/, ''))
-    }
-  }
-
-  const handleVideoSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
-    if (file) {
-      if (!file.type.startsWith('video/')) {
-        toast.error('Please select a valid video file (MP4, WebM, MOV)')
-        return
-      }
-      setVideoFile(file)
-      setVideoPreview(URL.createObjectURL(file))
-      setVideoUrl('')
-    }
-  }
-
-  // ─── Media Search (Unsplash / Pexels) ────────────────────────────────
-  const searchMedia = async (tab: 'unsplash' | 'pexels', queryOverride?: string) => {
-    const q = (queryOverride !== undefined ? queryOverride : mediaSearchQuery).trim()
-    if (!q) return
-    setSearchingMedia(true)
-    try {
-      if (tab === 'unsplash') {
-        const res = await api.get(`/media/unsplash?query=${encodeURIComponent(q)}`)
-        const photos = res.data?.photos || res.data?.results || []
-        setUnsplashResults(photos.map((p: any) => ({
-          id: p.id,
-          url: p.fullUrl || p.urls?.regular || p.urls?.full || p.previewUrl,
-          thumb: p.thumbUrl || p.urls?.thumb || p.urls?.small || p.previewUrl,
-          alt: p.description || p.alt_description || q,
-          author: p.author?.name || p.user?.name || 'Photographer'
-        })))
-      } else {
-        const res = await api.get(`/media/pexels?query=${encodeURIComponent(q)}`)
-        const photos = res.data?.photos || res.data?.results || []
-        setPexelsResults(photos.map((p: any) => ({
-          id: p.id,
-          url: p.fullUrl || p.src?.large || p.src?.original || p.previewUrl,
-          thumb: p.thumbUrl || p.src?.small || p.src?.medium || p.previewUrl,
-          alt: p.description || p.alt || q,
-          photographer: p.author?.name || p.photographer || 'Photographer'
-        })))
-      }
-    } catch {
-      toast.error('Media search failed. Please try again.')
-    } finally {
-      setSearchingMedia(false)
-    }
-  }
-
-  const handleMediaTabChange = (tab: 'unsplash' | 'pexels') => {
-    setActiveMediaTab(tab)
-    if (mediaSearchQuery.trim()) {
-      searchMedia(tab)
-    }
-  }
-
-  const openStockLibrary = (tab: 'unsplash' | 'pexels' = 'unsplash') => {
-    setMediaDialogOpen(true)
-    setActiveMediaTab(tab)
-    const initialQuery = mediaSearchQuery.trim() || topic.trim() || 'technology'
-    if (!mediaSearchQuery.trim()) {
-      setMediaSearchQuery(initialQuery)
-    }
-    searchMedia(tab, initialQuery)
-  }
-
-  const selectMediaImage = (url: string) => {
-    setImageUrl(url)
-    setImagePreview(url)
-    setImageFile(null)
-    setMediaDialogOpen(false)
-    toast.success('Image selected successfully')
-  }
-
-  // ─── Manual Moderation ────────────────────────────────────────────────
-  const moderate = async () => {
-    if (!content.trim()) { toast.error('Content is empty'); return }
+  const moderateContent = async () => {
+    if (!currentText.trim()) return toast.error('Write content first')
     setModerating(true)
     try {
-      const res = await api.post('/ai/moderate', { content })
+      const res = await api.post('/ai/moderate', { content: currentText })
       setModResult(res.data)
-      if (res.data.safe) toast.success('Content passed compliance check!')
-      else toast.warning('Content has compliance flags — please review')
     } catch {
-      toast.error('Moderation check failed')
+      toast.error('Moderation check unavailable')
     } finally {
       setModerating(false)
     }
   }
 
-  // ─── Toggle platform ──────────────────────────────────────────────────
-  const togglePlatform = (platform: string) => {
-    setSelectedPlatforms((prev) =>
-      prev.includes(platform) ? prev.filter((p) => p !== platform) : [...prev, platform]
-    )
+  const fetchLinkMetadata = async () => {
+    if (!linkUrl.trim()) return
+    setLinkPreviewLoading(true)
+    try {
+      const res = await api.post('/posts/link-preview', { url: linkUrl.trim() })
+      const p = res.data?.preview
+      if (p) {
+        if (p.title && !linkTitle) setLinkTitle(p.title)
+        if (p.description && !linkDesc) setLinkDesc(p.description)
+        toast.success('Link metadata loaded')
+      }
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || 'Could not fetch preview')
+    } finally {
+      setLinkPreviewLoading(false)
+    }
   }
 
-  // ─── Direct Publish or Schedule ───────────────────────────────────────
-  const publish = async () => {
-    if (!content.trim()) { toast.error('Post commentary is empty'); return }
-    if (selectedPlatforms.length === 0) { toast.error('Select at least one connected platform'); return }
+  const createTag = async () => {
+    if (!newTagName.trim()) return
+    try {
+      const res = await api.post('/posts/tags', { name: newTagName.trim(), color: '#612bd3' })
+      if (res.data?.tag) {
+        setAllTags((prev) => [...prev.filter((t) => t._id !== res.data.tag._id), res.data.tag])
+        setSelectedTags((prev) => [...new Set([...prev, res.data.tag.name])])
+        setNewTagName('')
+      }
+    } catch {
+      toast.error('Failed to add tag')
+    }
+  }
 
+  const searchStock = async () => {
+    if (!mediaSearchQuery.trim()) return
+    setSearchingMedia(true)
+    try {
+      if (activeMediaTab === 'unsplash') {
+        const res = await api.get(`/media/unsplash?query=${encodeURIComponent(mediaSearchQuery)}`)
+        setUnsplashResults(
+          (res.data?.photos || res.data?.results || []).map((p: any) => ({
+            id: p.id,
+            url: p.fullUrl || p.url,
+            thumb: p.previewUrl || p.thumbUrl,
+            alt: p.description || 'Photo',
+          }))
+        )
+      } else if (activeMediaTab === 'pexels') {
+        const res = await api.get(`/media/pexels?query=${encodeURIComponent(mediaSearchQuery)}`)
+        setPexelsResults(
+          (res.data?.photos || res.data?.results || []).map((p: any) => ({
+            id: p.id,
+            url: p.fullUrl || p.url,
+            thumb: p.previewUrl || p.thumbUrl,
+            alt: p.description || 'Photo',
+          }))
+        )
+      }
+    } catch {
+      toast.error('Stock search failed')
+    } finally {
+      setSearchingMedia(false)
+    }
+  }
+
+  const publish = async () => {
+    if (!content.trim() && Object.values(platformContents).every((v) => !v?.trim())) {
+      toast.error('Post content is empty')
+      return
+    }
+    if (selectedPlatforms.length === 0) {
+      toast.error('Select at least one connected channel')
+      return
+    }
     if (postFormat === 'article' && !linkUrl.trim()) {
-      toast.error('Please provide an article/link URL'); return
+      toast.error('Provide an article URL')
+      return
     }
     if (postFormat === 'image' && !imageFile && !imageUrl.trim()) {
-      toast.error('Please upload an image or provide an image URL'); return
+      toast.error('Upload an image or provide an image URL')
+      return
     }
     if (postFormat === 'document' && !docFile) {
-      toast.error('Please upload a PDF document'); return
+      toast.error('Upload a PDF document')
+      return
     }
     if (postFormat === 'video' && !videoFile && !videoUrl.trim()) {
-      toast.error('Please upload a video file or provide a video URL'); return
+      toast.error('Upload a video file or provide a video URL')
+      return
     }
     if (selectedPlatforms.includes('instagram') && !['image', 'video'].includes(postFormat)) {
-      toast.error('Instagram supports image posts, Reels, and video posts from this composer')
+      toast.error('Instagram requires Image or Video / Reel format')
       return
     }
     if (selectedPlatforms.includes('youtube') && postFormat !== 'video') {
-      toast.error('YouTube requires the Video / Reel / Short format')
+      toast.error('YouTube requires the Video / Short format')
       return
     }
     if (publishMode === 'schedule' && !scheduledFor) {
-      toast.error('Please pick a schedule date & time'); return
+      toast.error('Pick a scheduled date and time')
+      return
     }
 
     setPublishing(true)
-
     try {
       if (publishMode === 'now') {
         let publishedAny = false
 
         // 1. LinkedIn Publishing
         if (selectedPlatforms.includes('linkedin')) {
+          const liText = getContentForPlatform('linkedin')
           try {
             if (postFormat === 'text') {
-              const res = await api.post('/social/linkedin/post/text', { text: content })
-              toast.success('Published live to LinkedIn!', {
-                description: `Post URN: ${res.data.postId}`,
-                duration: 6000
-              })
+              const res = await api.post('/social/linkedin/post/text', { text: liText })
+              toast.success('Published live to LinkedIn!', { description: `Post URN: ${res.data.postId}` })
               publishedAny = true
             } else if (postFormat === 'image') {
               if (imageFile) {
-                const formData = new FormData()
-                formData.append('text', content)
-                formData.append('image', imageFile)
-                const res = await api.post('/social/linkedin/post/image', formData)
-                toast.success('Image post published live to LinkedIn!', {
-                  description: `Post URN: ${res.data.postId}`,
-                  duration: 6000
-                })
-                publishedAny = true
+                const fd = new FormData()
+                fd.append('text', liText)
+                fd.append('image', imageFile)
+                const res = await api.post('/social/linkedin/post/image', fd)
+                toast.success('Image published to LinkedIn!', { description: `Post URN: ${res.data.postId}` })
               } else {
-                const res = await api.post('/social/linkedin/post/image', { text: content, imageUrl })
-                toast.success('Image post published live to LinkedIn!', {
-                  description: `Post URN: ${res.data.postId}`,
-                  duration: 6000
-                })
-                publishedAny = true
+                const res = await api.post('/social/linkedin/post/image', { text: liText, imageUrl })
+                toast.success('Image published to LinkedIn!', { description: `Post URN: ${res.data.postId}` })
               }
+              publishedAny = true
             } else if (postFormat === 'article') {
               const res = await api.post('/social/linkedin/post/article', {
-                text: content,
+                text: liText,
                 url: linkUrl,
                 title: linkTitle || linkUrl,
-                description: linkDesc
+                description: linkDesc,
               })
-              toast.success('Article post published live to LinkedIn!', {
-                description: `Post URN: ${res.data.postId}`,
-                duration: 6000
-              })
+              toast.success('Article published to LinkedIn!', { description: `Post URN: ${res.data.postId}` })
               publishedAny = true
             } else if (postFormat === 'document') {
-              const formData = new FormData()
-              formData.append('text', content)
-              formData.append('title', docTitle || 'Document')
-              formData.append('document', docFile!)
-              const res = await api.post('/social/linkedin/post/document', formData)
-              toast.success('Document slide deck published live to LinkedIn!', {
-                description: `Post URN: ${res.data.postId}`,
-                duration: 6000
-              })
+              const fd = new FormData()
+              fd.append('text', liText)
+              fd.append('title', docTitle || 'Document')
+              fd.append('document', docFile!)
+              const res = await api.post('/social/linkedin/post/document', fd)
+              toast.success('Document published to LinkedIn!', { description: `Post URN: ${res.data.postId}` })
               publishedAny = true
             } else if (postFormat === 'video') {
               if (videoFile) {
-                const formData = new FormData()
-                formData.append('text', content)
-                formData.append('video', videoFile)
-                formData.append('file', videoFile)
-                const res = await api.post('/social/linkedin/post/video', formData)
-                toast.success('Video post published live to LinkedIn!', {
-                  description: `Post URN: ${res.data.postId}`,
-                  duration: 6000
-                })
-                publishedAny = true
+                const fd = new FormData()
+                fd.append('text', liText)
+                fd.append('video', videoFile)
+                fd.append('file', videoFile)
+                const res = await api.post('/social/linkedin/post/video', fd)
+                toast.success('Video published to LinkedIn!', { description: `Post URN: ${res.data.postId}` })
               } else if (videoUrl) {
-                const res = await api.post('/social/linkedin/post/video', { text: content, videoUrl })
-                toast.success('Video post published live to LinkedIn!', {
-                  description: `Post URN: ${res.data.postId}`,
-                  duration: 6000
-                })
-                publishedAny = true
+                const res = await api.post('/social/linkedin/post/video', { text: liText, videoUrl })
+                toast.success('Video published to LinkedIn!', { description: `Post URN: ${res.data.postId}` })
               }
+              publishedAny = true
             }
           } catch (liErr: any) {
             toast.error(liErr.response?.data?.message || 'LinkedIn publishing failed')
@@ -493,132 +438,91 @@ export default function Composer() {
 
         // 2. Facebook Publishing
         if (selectedPlatforms.includes('facebook')) {
+          const fbText = getContentForPlatform('facebook')
           try {
             if (postFormat === 'text') {
-              const res = await api.post('/social/facebook/post/text', { message: content })
-              toast.success('Published live to Facebook!', {
-                description: res.data?.postId ? `Post ID: ${res.data.postId}` : 'Published to Page',
-                duration: 6000
-              })
+              const res = await api.post('/social/facebook/post/text', { message: fbText })
+              toast.success('Published live to Facebook!', { description: res.data?.postId ? `Post ID: ${res.data.postId}` : 'Published' })
               publishedAny = true
             } else if (postFormat === 'image') {
               if (imageFile) {
-                const formData = new FormData()
-                formData.append('caption', content)
-                formData.append('image', imageFile)
-                const res = await api.post('/social/facebook/post/image', formData)
-                toast.success('Image post published live to Facebook!', {
-                  description: res.data?.postId ? `Post ID: ${res.data.postId}` : 'Published to Page',
-                  duration: 6000
-                })
-                publishedAny = true
+                const fd = new FormData()
+                fd.append('caption', fbText)
+                fd.append('image', imageFile)
+                await api.post('/social/facebook/post/image', fd)
               } else {
-                const res = await api.post('/social/facebook/post/image', { caption: content, imageUrl })
-                toast.success('Image post published live to Facebook!', {
-                  description: res.data?.postId ? `Post ID: ${res.data.postId}` : 'Published to Page',
-                  duration: 6000
-                })
-                publishedAny = true
+                await api.post('/social/facebook/post/image', { caption: fbText, imageUrl })
               }
+              toast.success('Image published live to Facebook!')
+              publishedAny = true
             } else if (postFormat === 'article') {
-              const res = await api.post('/social/facebook/post/text', {
-                message: content,
-                link: linkUrl
-              })
-              toast.success('Article link published live to Facebook!', {
-                description: res.data?.postId ? `Post ID: ${res.data.postId}` : 'Published to Page',
-                duration: 6000
-              })
+              await api.post('/social/facebook/post/text', { message: fbText, link: linkUrl })
+              toast.success('Link published live to Facebook!')
               publishedAny = true
             } else if (postFormat === 'document') {
-              const res = await api.post('/social/facebook/post/text', {
-                message: `${docTitle ? docTitle + '\n\n' : ''}${content}`
-              })
-              toast.success('Published update to Facebook!', {
-                description: res.data?.postId ? `Post ID: ${res.data.postId}` : 'Published to Page',
-                duration: 6000
-              })
+              await api.post('/social/facebook/post/text', { message: `${docTitle ? docTitle + '\n\n' : ''}${fbText}` })
+              toast.success('Published update to Facebook!')
               publishedAny = true
             } else if (postFormat === 'video') {
               if (videoFile) {
-                const formData = new FormData()
-                formData.append('text', content)
-                formData.append('description', content)
-                formData.append('video', videoFile)
-                formData.append('file', videoFile)
-                const res = await api.post('/social/facebook/post/video', formData)
-                toast.success('Video post published live to Facebook!', {
-                  description: res.data?.postId ? `Post ID: ${res.data.postId}` : 'Published to Page',
-                  duration: 6000
-                })
-                publishedAny = true
+                const fd = new FormData()
+                fd.append('text', fbText)
+                fd.append('description', fbText)
+                fd.append('video', videoFile)
+                fd.append('file', videoFile)
+                await api.post('/social/facebook/post/video', fd)
               } else if (videoUrl) {
-                const res = await api.post('/social/facebook/post/video', {
-                  text: content,
-                  description: content,
-                  videoUrl
-                })
-                toast.success('Video post published live to Facebook!', {
-                  description: res.data?.postId ? `Post ID: ${res.data.postId}` : 'Published to Page',
-                  duration: 6000
-                })
-                publishedAny = true
+                await api.post('/social/facebook/post/video', { text: fbText, description: fbText, videoUrl })
               }
+              toast.success('Video published live to Facebook!')
+              publishedAny = true
             }
           } catch (fbErr: any) {
             toast.error(fbErr.response?.data?.message || 'Facebook publishing failed')
           }
         }
 
-        // 3. Instagram Publishing (images and videos are published as feed media/Reels)
+        // 3. Instagram Publishing
         if (selectedPlatforms.includes('instagram')) {
+          const igText = getContentForPlatform('instagram')
           try {
             let mediaUrl = postFormat === 'image' ? imageUrl : videoUrl
             if (!mediaUrl) {
               const file = postFormat === 'image' ? imageFile : videoFile
               if (file) {
-                const formData = new FormData()
-                formData.append('file', file)
-                const uploadRes = await api.post('/media/upload', formData)
-                mediaUrl = uploadRes.data?.url || ''
+                const fd = new FormData()
+                fd.append('file', file)
+                const upRes = await api.post('/media/upload', fd)
+                mediaUrl = upRes.data?.url || ''
               }
             }
             if (!mediaUrl) throw new Error('Instagram requires a public media URL')
             const endpoint = postFormat === 'image' ? '/social/instagram/post/image' : '/social/instagram/post/reel'
-            const payload = postFormat === 'image' ? { imageUrl: mediaUrl, caption: content } : { videoUrl: mediaUrl, caption: content, shareToFeed: true }
-            const res = await api.post(endpoint, payload)
-            toast.success(`${postFormat === 'image' ? 'Image' : 'Reel'} published live to Instagram!`, {
-              description: res.data?.mediaId ? `Media ID: ${res.data.mediaId}` : 'Published to Instagram',
-              duration: 6000
-            })
+            const payload = postFormat === 'image' ? { imageUrl: mediaUrl, caption: igText } : { videoUrl: mediaUrl, caption: igText, shareToFeed: true }
+            await api.post(endpoint, payload)
+            toast.success(`${postFormat === 'image' ? 'Image' : 'Reel'} published to Instagram!`)
             publishedAny = true
           } catch (igErr: any) {
             toast.error(igErr.response?.data?.message || igErr.message || 'Instagram publishing failed')
           }
         }
 
-        // 4. YouTube Publishing (Shorts & Long Videos)
+        // 4. YouTube Publishing (Shorts, Long Videos & Custom Thumbnail)
         if (selectedPlatforms.includes('youtube')) {
+          const ytText = getContentForPlatform('youtube')
           try {
             let finalVideoUrl = videoUrl.trim()
             if (!finalVideoUrl && videoFile) {
               try {
                 const mediaFd = new FormData()
                 mediaFd.append('file', videoFile)
-                const upRes = await api.post('/media/upload', mediaFd, {
-                  headers: { 'Content-Type': 'multipart/form-data' },
-                })
+                const upRes = await api.post('/media/upload', mediaFd, { headers: { 'Content-Type': 'multipart/form-data' } })
                 finalVideoUrl = upRes.data?.url || upRes.data?.media?.url || ''
-              } catch {
-                // Fall back to direct multipart upload if /media/upload is unavailable
-              }
+              } catch {}
             }
 
-            const parsedTags = youtubeTags
-              .split(',')
-              .map((t) => t.trim().replace(/^#/, ''))
-              .filter(Boolean)
-            const resolvedTitle = youtubeTitle.trim() || content.trim().split('\n')[0].slice(0, 90)
+            const parsedTags = youtubeTags.split(',').map((t) => t.trim().replace(/^#/, '')).filter(Boolean)
+            const resolvedTitle = youtubeTitle.trim() || ytText.trim().split('\n')[0].slice(0, 90)
             const isShort = youtubeVideoType === 'short'
 
             let finalThumbnailUrl = youtubeThumbnailUrl.trim()
@@ -626,13 +530,9 @@ export default function Composer() {
               try {
                 const thumbFd = new FormData()
                 thumbFd.append('file', youtubeThumbnailFile)
-                const thumbUpRes = await api.post('/media/upload', thumbFd, {
-                  headers: { 'Content-Type': 'multipart/form-data' },
-                })
+                const thumbUpRes = await api.post('/media/upload', thumbFd, { headers: { 'Content-Type': 'multipart/form-data' } })
                 finalThumbnailUrl = thumbUpRes.data?.url || thumbUpRes.data?.media?.url || ''
-              } catch {
-                // Fall back to multipart thumbnail upload below
-              }
+              } catch {}
             }
 
             let ytRes
@@ -642,20 +542,18 @@ export default function Composer() {
                 ytFd.append('mediaUrl', finalVideoUrl)
                 ytFd.append('thumbnail', youtubeThumbnailFile)
                 ytFd.append('title', resolvedTitle)
-                ytFd.append('description', content)
-                ytFd.append('contentText', content)
+                ytFd.append('description', ytText)
+                ytFd.append('contentText', ytText)
                 ytFd.append('postType', isShort ? 'SHORT' : 'VIDEO')
                 ytFd.append('isShort', String(isShort))
                 ytFd.append('privacyStatus', youtubePrivacy)
                 ytFd.append('tags', JSON.stringify(parsedTags))
-                ytRes = await api.post('/social/youtube/publish', ytFd, {
-                  headers: { 'Content-Type': 'multipart/form-data' },
-                })
+                ytRes = await api.post('/social/youtube/publish', ytFd, { headers: { 'Content-Type': 'multipart/form-data' } })
               } else {
                 ytRes = await api.post('/social/youtube/publish', {
                   title: resolvedTitle,
-                  description: content,
-                  contentText: content,
+                  description: ytText,
+                  contentText: ytText,
                   postType: isShort ? 'SHORT' : 'VIDEO',
                   isShort,
                   privacyStatus: youtubePrivacy,
@@ -667,31 +565,22 @@ export default function Composer() {
             } else if (videoFile) {
               const ytFd = new FormData()
               ytFd.append('video', videoFile)
-              if (youtubeThumbnailFile) {
-                ytFd.append('thumbnail', youtubeThumbnailFile)
-              } else if (finalThumbnailUrl) {
-                ytFd.append('thumbnailUrl', finalThumbnailUrl)
-              }
+              if (youtubeThumbnailFile) ytFd.append('thumbnail', youtubeThumbnailFile)
+              else if (finalThumbnailUrl) ytFd.append('thumbnailUrl', finalThumbnailUrl)
               ytFd.append('title', resolvedTitle)
-              ytFd.append('description', content)
-              ytFd.append('contentText', content)
+              ytFd.append('description', ytText)
+              ytFd.append('contentText', ytText)
               ytFd.append('postType', isShort ? 'SHORT' : 'VIDEO')
               ytFd.append('isShort', String(isShort))
               ytFd.append('privacyStatus', youtubePrivacy)
               ytFd.append('tags', JSON.stringify(parsedTags))
-              ytRes = await api.post('/social/youtube/publish', ytFd, {
-                headers: { 'Content-Type': 'multipart/form-data' },
-              })
+              ytRes = await api.post('/social/youtube/publish', ytFd, { headers: { 'Content-Type': 'multipart/form-data' } })
             } else {
               throw new Error('Please upload a video file or provide a video URL for YouTube')
             }
 
             const publishedUrl = ytRes.data?.result?.url || ytRes.data?.url
-            toast.success(
-              isShort
-                ? `YouTube Short published!${publishedUrl ? ` (${publishedUrl})` : ''}`
-                : `YouTube video published!${publishedUrl ? ` (${publishedUrl})` : ''}`
-            )
+            toast.success(isShort ? `YouTube Short published! ${publishedUrl || ''}` : `YouTube video published! ${publishedUrl || ''}`)
             if (ytRes.data?.result?.thumbnailError) {
               toast.warning(`Video published, but custom thumbnail could not be set: ${ytRes.data.result.thumbnailError}`)
             }
@@ -701,40 +590,37 @@ export default function Composer() {
           }
         }
 
-        // 5. TikTok, Threads, X & Extended Platforms Direct Publishing
-        const remainingDirectPlatforms = selectedPlatforms.filter(
-          (p) => !['linkedin', 'facebook', 'instagram', 'youtube'].includes(p)
-        )
-        if (remainingDirectPlatforms.length > 0) {
+        // 5. TikTok, Threads, X & Extended 25 Platforms
+        const remainingPlatforms = selectedPlatforms.filter((p) => !['linkedin', 'facebook', 'instagram', 'youtube'].includes(p))
+        if (remainingPlatforms.length > 0) {
           let sharedMediaUrl = imageUrl.trim() || videoUrl.trim() || undefined
           if (!sharedMediaUrl && (videoFile || imageFile)) {
             try {
               const fd = new FormData()
               if (videoFile) fd.append('file', videoFile)
               else if (imageFile) fd.append('file', imageFile)
-              const up = await api.post('/media/upload', fd, {
-                headers: { 'Content-Type': 'multipart/form-data' },
-              })
+              const up = await api.post('/media/upload', fd, { headers: { 'Content-Type': 'multipart/form-data' } })
               sharedMediaUrl = up.data?.url || up.data?.media?.url
-            } catch {
-              // continue without uploaded URL if unavailable
-            }
+            } catch {}
           }
-
-          for (const plat of remainingDirectPlatforms) {
+          for (const plat of remainingPlatforms) {
             try {
+              const platText = getContentForPlatform(plat)
               const coreDirect = ['tiktok', 'threads', 'x'].includes(plat)
               const endpoint = coreDirect ? `/social/${plat}/publish` : `/social/ext/${plat}/publish`
               await api.post(endpoint, {
-                content,
-                contentText: content,
-                text: content,
-                title: linkTitle || youtubeTitle || content.trim().split('\n')[0].slice(0, 90),
+                content: platText,
+                contentText: platText,
+                text: platText,
+                title: linkTitle || youtubeTitle || platText.trim().split('\n')[0].slice(0, 90),
                 linkUrl: postFormat === 'article' ? linkUrl : undefined,
                 mediaUrl: sharedMediaUrl,
                 postType: postFormat.toUpperCase(),
+                subreddit: subreddit || undefined,
+                boardId: pinterestBoardId || undefined,
+                tags: selectedTags,
               })
-              toast.success(`${plat.charAt(0).toUpperCase() + plat.slice(1)} published!`)
+              toast.success(`${plat.toUpperCase()} published!`)
               publishedAny = true
             } catch (platErr: any) {
               toast.error(platErr.response?.data?.message || platErr.message || `${plat} publishing failed`)
@@ -742,73 +628,41 @@ export default function Composer() {
           }
         }
 
-        if (!publishedAny) {
-          let finalMediaUrl = imageUrl || (imageFile ? imageFile.name : undefined)
-          if (postFormat === 'video') {
-            finalMediaUrl = videoUrl
-            if (videoFile && !finalMediaUrl) {
-              const formData = new FormData()
-              formData.append('file', videoFile)
-              formData.append('video', videoFile)
-              const uploadRes = await api.post('/media/upload', formData)
-              finalMediaUrl = uploadRes.data?.url
-            }
-          } else if (postFormat === 'image' && imageFile && !imageUrl) {
-            try {
-              const formData = new FormData()
-              formData.append('file', imageFile)
-              formData.append('image', imageFile)
-              const uploadRes = await api.post('/media/upload', formData)
-              finalMediaUrl = uploadRes.data?.url
-            } catch {
-              // fallback
-            }
-          }
-
-          await api.post('/posts', {
-            content,
-            contentText: content,
-            postType: postFormat.toUpperCase(),
-            platforms: selectedPlatforms,
-            status: 'queued',
-            linkUrl: postFormat === 'article' ? linkUrl : undefined,
-            title: postFormat === 'article' ? linkTitle : (postFormat === 'document' ? docTitle : undefined),
-            mediaUrl: finalMediaUrl
-          })
-          toast.success('Post saved to queue!')
-        }
+        if (!publishedAny) return
       } else {
-        let finalMediaUrl = imageUrl || (imageFile ? imageFile.name : undefined)
+        let finalMediaUrl = imageUrl || undefined
         if (postFormat === 'video') {
-          finalMediaUrl = videoUrl
+          finalMediaUrl = videoUrl || undefined
           if (videoFile && !finalMediaUrl) {
-            toast.info('Uploading video to cloud storage...')
-            const formData = new FormData()
-            formData.append('file', videoFile)
-            formData.append('video', videoFile)
-            const uploadRes = await api.post('/media/upload', formData)
-            finalMediaUrl = uploadRes.data?.url
+            const fd = new FormData()
+            fd.append('file', videoFile)
+            const up = await api.post('/media/upload', fd)
+            finalMediaUrl = up.data?.url
           }
         } else if (postFormat === 'image' && imageFile && !imageUrl) {
           try {
-            const formData = new FormData()
-            formData.append('file', imageFile)
-            const uploadRes = await api.post('/media/upload', formData)
-            finalMediaUrl = uploadRes.data?.url
-          } catch {
-            // fallback
-          }
+            const fd = new FormData()
+            fd.append('file', imageFile)
+            const up = await api.post('/media/upload', fd)
+            finalMediaUrl = up.data?.url
+          } catch {}
         }
 
+        const parsedTags = [
+          ...selectedTags,
+          ...youtubeTags.split(',').map((t) => t.trim().replace(/^#/, '')).filter(Boolean),
+        ]
+        const resolvedPostType =
+          postFormat === 'video' && selectedPlatforms.includes('youtube') && youtubeVideoType === 'short'
+            ? 'SHORT'
+            : postFormat.toUpperCase()
+
         await api.post('/posts', {
-          content,
-          contentText: content,
-          postType:
-            postFormat === 'video' && selectedPlatforms.includes('youtube') && youtubeVideoType === 'short'
-              ? 'SHORT'
-              : postFormat.toUpperCase(),
+          content: getContentForPlatform(selectedPlatforms[0]),
+          contentText: getContentForPlatform(selectedPlatforms[0]),
+          postType: resolvedPostType,
           platforms: selectedPlatforms,
-          status: publishMode === 'schedule' ? 'scheduled' : 'queued',
+          status: publishMode === 'schedule' ? 'scheduled' : publishMode === 'draft' ? 'draft' : 'queued',
           scheduledFor: publishMode === 'schedule' ? scheduledFor : undefined,
           linkUrl: postFormat === 'article' ? linkUrl : undefined,
           title:
@@ -816,27 +670,30 @@ export default function Composer() {
               ? linkTitle
               : postFormat === 'document'
                 ? docTitle
-                : postFormat === 'video' && selectedPlatforms.includes('youtube')
+                : selectedPlatforms.includes('youtube')
                   ? (youtubeTitle.trim() || content.trim().split('\n')[0].slice(0, 90))
                   : undefined,
-          tags: selectedPlatforms.includes('youtube')
-            ? youtubeTags.split(',').map((t) => t.trim().replace(/^#/, '')).filter(Boolean)
-            : undefined,
+          tags: parsedTags,
           privacyStatus: selectedPlatforms.includes('youtube') ? youtubePrivacy : undefined,
           isShort: selectedPlatforms.includes('youtube') && youtubeVideoType === 'short',
-          mediaUrl: finalMediaUrl
+          mediaUrl: finalMediaUrl,
+          channelSettings: { subreddit, boardId: pinterestBoardId, platformContents },
         })
-
-        toast.success(publishMode === 'schedule' ? 'Post scheduled successfully!' : 'Post added to queue!')
+        toast.success(
+          publishMode === 'schedule'
+            ? 'Post scheduled!'
+            : publishMode === 'draft'
+              ? 'Draft saved!'
+              : 'Added to queue!'
+        )
       }
 
-      // Reset
-      setStep(0)
       setContent('')
-      setTopic('')
+      setThreadPosts([])
+      setPlatformContents({})
       setImageFile(null)
       setImagePreview(null)
-      setDocFile(null)
+      setImageUrl('')
       setVideoFile(null)
       setVideoPreview(null)
       setVideoUrl('')
@@ -845,340 +702,330 @@ export default function Composer() {
       setYoutubeThumbnailUrl('')
       setYoutubeTitle('')
       setYoutubeTags('')
-      setLinkUrl('')
-      setLinkTitle('')
-      setLinkDesc('')
+      setDocFile(null)
       setModResult(null)
     } catch (err: any) {
-      toast.error(err.response?.data?.message || err.message || 'Failed to publish post')
+      toast.error(err.response?.data?.message || err.message || 'Publish action failed')
     } finally {
       setPublishing(false)
     }
   }
 
+  const previewText = getContentForPlatform(previewPlatform)
+  const activeAccount = accounts.find((a) => a.platform === previewPlatform)
+
   return (
-    <div className="p-6 space-y-6 max-w-4xl mx-auto">
-      <div>
-        <h1 className="text-2xl font-bold">Content Composer</h1>
-        <p className="text-muted-foreground">Craft high-impact thought leadership content using LLM intelligence</p>
+    <div className="p-4 sm:p-6 max-w-[1440px] mx-auto space-y-4">
+      {/* Top Bar: Connected Channel Selector */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-4">
+        <div>
+          <h1 className="text-xl font-bold tracking-tight">Studio Composer</h1>
+          <p className="text-xs text-muted-foreground">Author multi-channel posts with platform overrides, live previews, and scheduling.</p>
+        </div>
+        <div className="flex items-center gap-3">
+          <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
+            <Switch checked={customizePerPlatform} onCheckedChange={setCustomizePerPlatform} />
+            Customize per channel
+          </label>
+          <Button variant="outline" size="sm" className="h-8 text-xs gap-1.5" onClick={() => setAiOpen((v) => !v)}>
+            <Sparkles className="h-3.5 w-3.5 text-primary" /> AI Assistant
+          </Button>
+        </div>
       </div>
 
-      {/* ── Steps Progress Bar ─────────────────────────────────────────── */}
-      <div className="flex items-center justify-between">
-        {STEPS.map((s, i) => (
-          <div key={i} className="flex items-center flex-1">
-            <div className="flex flex-col items-center">
-              <div
+      {/* Connected Channel Chips */}
+      <div className="flex flex-wrap items-center gap-2">
+        {accounts.length === 0 ? (
+          <div className="text-xs text-muted-foreground border rounded-md px-3 py-2 flex items-center gap-2">
+            No connected channels found.
+            <Link to="/dashboard/connect" className="text-primary font-medium hover:underline">Connect channels →</Link>
+          </div>
+        ) : (
+          accounts.map((acc) => {
+            const active = selectedPlatforms.includes(acc.platform)
+            return (
+              <button
+                key={acc._id}
+                type="button"
+                onClick={() => togglePlatform(acc.platform)}
                 className={cn(
-                  'h-8 w-8 rounded-full flex items-center justify-center text-sm font-semibold border-2 transition-colors',
-                  i < step
-                    ? 'bg-primary border-primary text-primary-foreground'
-                    : i === step
-                      ? 'border-primary text-primary bg-primary/10'
-                      : 'border-muted text-muted-foreground'
+                  'inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-medium transition-all',
+                  active
+                    ? 'border-primary bg-primary/10 text-foreground'
+                    : 'border-border bg-card text-muted-foreground hover:text-foreground opacity-70'
                 )}
               >
-                {i < step ? <CheckCircle className="h-4 w-4" /> : i + 1}
-              </div>
-              <span className={cn(
-                'text-xs mt-1 hidden sm:block',
-                i === step ? 'text-primary font-medium' : 'text-muted-foreground'
-              )}>
-                {s.label}
-              </span>
-            </div>
-            {i < STEPS.length - 1 && (
-              <div className={cn('flex-1 h-0.5 mx-2 mt-[-10px]', i < step ? 'bg-primary' : 'bg-border')} />
-            )}
-          </div>
-        ))}
+                <Checkbox checked={active} className="pointer-events-none h-3.5 w-3.5" />
+                <PlatformIcon platform={acc.platform} className="h-3.5 w-3.5" />
+                <span className="capitalize">{acc.platform}</span>
+                <span className="text-[11px] text-muted-foreground max-w-[100px] truncate">
+                  ({acc.name || acc.platformUsername})
+                </span>
+              </button>
+            )
+          })
+        )}
       </div>
 
-      {/* ── Step 0: Method ──────────────────────────────────────────────── */}
-      {step === 0 && (
-        <Card className="border-2 shadow-sm">
-          <CardHeader>
-            <CardTitle>How would you like to create content?</CardTitle>
-            <CardDescription>Choose autonomous AI thought leadership or manual writing</CardDescription>
-          </CardHeader>
-          <CardContent className="grid sm:grid-cols-2 gap-4">
-            <button
-              onClick={() => setMethod('ai')}
-              className={cn(
-                'rounded-xl border-2 p-6 text-left transition-all hover:shadow-md relative overflow-hidden',
-                method === 'ai' ? 'border-blue-600 bg-blue-50/40' : 'border-border hover:border-muted-foreground/40'
-              )}
-            >
-              <div className="p-3 bg-blue-100 rounded-xl w-fit mb-3">
-                <Sparkles className="h-6 w-6 text-blue-600" />
-              </div>
-              <h3 className="font-semibold text-base mb-1 flex items-center gap-2">
-                AI-Assisted Thought Studio
-                <Badge variant="default" className="text-[10px] bg-blue-600">Recommended</Badge>
-              </h3>
-              <p className="text-sm text-muted-foreground leading-relaxed">
-                Generate tailored thought leadership posts using high-performance LLM intelligence. Includes viral hooks, frameworks, and engagement questions.
-              </p>
-              {method === 'ai' && (
-                <div className="mt-4 flex items-center gap-1 text-xs font-semibold text-blue-600">
-                  <span>Selected</span>
-                  <CheckCircle className="h-3.5 w-3.5" />
-                </div>
-              )}
-            </button>
-
-            <button
-              onClick={() => setMethod('manual')}
-              className={cn(
-                'rounded-xl border-2 p-6 text-left transition-all hover:shadow-md relative',
-                method === 'manual' ? 'border-primary bg-primary/5' : 'border-border hover:border-muted-foreground/40'
-              )}
-            >
-              <div className="p-3 bg-muted rounded-xl w-fit mb-3">
-                <PenLine className="h-6 w-6 text-muted-foreground" />
-              </div>
-              <h3 className="font-semibold text-base mb-1">Manual Composer</h3>
-              <p className="text-sm text-muted-foreground leading-relaxed">
-                Draft your own posts from scratch with complete creative control over commentary, images, links, and PDF presentations.
-              </p>
-              {method === 'manual' && (
-                <div className="mt-4 flex items-center gap-1 text-xs font-semibold text-primary">
-                  <span>Selected</span>
-                  <CheckCircle className="h-3.5 w-3.5" />
-                </div>
-              )}
-            </button>
-          </CardContent>
-        </Card>
-      )}
-
-      {/* ── Step 1: AI Thought Leadership Studio ────────────────────────── */}
-      {step === 1 && (
+      {/* Main 2-Column Split Studio (Editor Left | Live Preview Right) */}
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+        {/* LEFT: EDITOR + MEDIA + SETTINGS */}
         <div className="space-y-4">
-          {/* Inspiration / Trending Topics Bar */}
-          <Card className="border-blue-200 bg-gradient-to-br from-blue-50/50 via-background to-background">
-            <CardHeader className="pb-3">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Lightbulb className="h-5 w-5 text-amber-500" />
-                  <CardTitle className="text-base">Trending Thought Leadership Ideas</CardTitle>
+          {aiOpen && (
+            <Card className="border-primary/40">
+              <CardHeader className="py-3">
+                <CardTitle className="text-sm flex items-center gap-2">
+                  <Sparkles className="h-4 w-4 text-primary" /> AI Drafting Assistant
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-2.5">
+                <div className="flex flex-wrap gap-2">
+                  <Input
+                    placeholder="Topic or prompt (e.g. Launch announcement for v2 API)..."
+                    value={aiPrompt}
+                    onChange={(e) => setAiPrompt(e.target.value)}
+                    className="flex-1 min-w-[200px] h-8 text-xs"
+                  />
+                  <Select value={aiTone} onValueChange={setAiTone}>
+                    <SelectTrigger className="w-36 h-8 text-xs"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="Professional">Professional</SelectItem>
+                      <SelectItem value="Conversational">Conversational</SelectItem>
+                      <SelectItem value="Technical">Technical</SelectItem>
+                      <SelectItem value="Concise">Concise</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <Button size="sm" onClick={() => runAiAssistant()} disabled={generatingAi} className="h-8 text-xs">
+                    {generatingAi ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" /> : null} Generate
+                  </Button>
                 </div>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => fetchTopicSuggestions()}
-                  disabled={loadingTopics}
-                  className="h-8 text-xs gap-1.5"
-                >
-                  <RefreshCw className={cn('h-3.5 w-3.5', loadingTopics ? 'animate-spin' : '')} />
-                  New Ideas
-                </Button>
-              </div>
-              <CardDescription className="text-xs">
-                Click any trending angle below to load it into your prompt
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              {/* Niche Pills */}
-              <div className="flex items-center gap-1.5 flex-wrap text-xs pb-1">
-                <span className="text-muted-foreground font-medium mr-1">Industry:</span>
-                {DEFAULT_NICHES.map((n) => (
-                  <button
-                    key={n}
-                    onClick={() => { setNiche(n); fetchTopicSuggestions(n) }}
-                    className={cn(
-                      'px-2.5 py-1 rounded-full text-[11px] font-medium transition-all',
-                      niche === n
-                        ? 'bg-blue-600 text-white shadow-sm'
-                        : 'bg-muted text-muted-foreground hover:bg-muted/80'
-                    )}
-                  >
-                    {n}
-                  </button>
-                ))}
+                {currentText.trim() && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {['Improve hook', 'Make shorter', 'Add relevant hashtags', 'Convert to bullet points'].map((act) => (
+                      <Button key={act} type="button" size="sm" variant="outline" className="h-7 text-[11px]" onClick={() => runAiAssistant(act)}>
+                        {act}
+                      </Button>
+                    ))}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          )}
+
+          {/* Post Format & Content Card */}
+          <Card>
+            <CardHeader className="pb-3 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap gap-1">
+                  {(
+                    [
+                      { id: 'text', label: 'Post', icon: FileText },
+                      { id: 'image', label: 'Image', icon: ImageIcon },
+                      { id: 'video', label: 'Video / Short', icon: Video },
+                      { id: 'article', label: 'Link / Article', icon: LinkIcon },
+                      { id: 'document', label: 'Document', icon: FileUp },
+                    ] as const
+                  ).map((fmt) => (
+                    <Button
+                      key={fmt.id}
+                      type="button"
+                      size="sm"
+                      variant={postFormat === fmt.id ? 'default' : 'outline'}
+                      className="h-7 text-xs gap-1"
+                      onClick={() => setPostFormat(fmt.id)}
+                    >
+                      <fmt.icon className="h-3 w-3" /> {fmt.label}
+                    </Button>
+                  ))}
+                </div>
+
+                {/* Sets & Signatures Quick Actions */}
+                <div className="flex items-center gap-1.5">
+                  {sets.length > 0 && (
+                    <Select onValueChange={(id) => {
+                      const s = sets.find((x) => x._id === id)
+                      if (s) setCurrentText(s.content || currentText)
+                    }}>
+                      <SelectTrigger className="h-7 w-28 text-[11px]">
+                        <Layers className="h-3 w-3 mr-1" />
+                        <SelectValue placeholder="Sets" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {sets.map((s) => <SelectItem key={s._id} value={s._id}>{s.name}</SelectItem>)}
+                      </SelectContent>
+                    </Select>
+                  )}
+                  {signatures.length > 0 && (
+                    <Select onValueChange={(id) => {
+                      const sig = signatures.find((x) => x._id === id)
+                      if (sig) setCurrentText(currentText ? `${currentText}\n\n${sig.content}` : sig.content)
+                    }}>
+                      <SelectTrigger className="h-7 w-32 text-[11px]">
+                        <FileSignature className="h-3 w-3 mr-1" />
+                        <SelectValue placeholder="Signature" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {signatures.map((sig) => <SelectItem key={sig._id} value={sig._id}>{sig.name}</SelectItem>)}
+                      </SelectContent>
+                    </Select>
+                  )}
+                </div>
               </div>
 
-              {/* Generated Topic Pills */}
-              {loadingTopics ? (
-                <div className="flex items-center gap-2 text-xs text-muted-foreground py-2">
-                  <Loader2 className="h-4 w-4 animate-spin text-blue-600" />
-                  Generating trending viral angles with AI...
-                </div>
-              ) : (
-                <div className="space-y-1.5">
-                  {suggestedTopics.map((t, idx) => (
-                    <button
-                      key={idx}
-                      onClick={() => setTopic(t)}
-                      className={cn(
-                        'w-full text-left p-2.5 rounded-lg border text-xs transition-all flex items-start justify-between gap-2 group',
-                        topic === t
-                          ? 'border-blue-600 bg-blue-50/70 text-blue-900 font-medium'
-                          : 'border-border/60 hover:border-blue-300 hover:bg-muted/40'
-                      )}
+              {customizePerPlatform && selectedPlatforms.length > 0 && (
+                <div className="flex flex-wrap gap-1 border-t pt-2.5">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={activeEditPlatform === 'global' ? 'secondary' : 'ghost'}
+                    className="h-7 text-xs"
+                    onClick={() => setActiveEditPlatform('global')}
+                  >
+                    Default Copy
+                  </Button>
+                  {selectedPlatforms.map((p) => (
+                    <Button
+                      key={p}
+                      type="button"
+                      size="sm"
+                      variant={activeEditPlatform === p ? 'secondary' : 'ghost'}
+                      className="h-7 text-xs capitalize gap-1"
+                      onClick={() => setActiveEditPlatform(p)}
                     >
-                      <span className="line-clamp-2">{t}</span>
-                      <ArrowRight className="h-3.5 w-3.5 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity text-blue-600" />
-                    </button>
+                      <PlatformIcon platform={p} className="h-3 w-3" /> {p}
+                    </Button>
                   ))}
                 </div>
               )}
-            </CardContent>
-          </Card>
-
-          {/* Prompt Configuration */}
-          <Card>
-            <CardHeader className="pb-3">
-              <CardTitle className="text-base flex items-center gap-2">
-                <Wand2 className="h-5 w-5 text-blue-600" />
-                Strategic Post Parameters
-              </CardTitle>
-              <CardDescription>Tailor the tone, audience, and post format</CardDescription>
             </CardHeader>
-            <CardContent className="space-y-4">
+
+            <CardContent className="space-y-3">
               <div className="space-y-1.5">
-                <Label htmlFor="topic">Topic / Core Thesis *</Label>
                 <Textarea
-                  id="topic"
-                  placeholder="e.g. Why most teams fail at scaling autonomous AI agents, 3 counter-intuitive architecture decisions..."
-                  value={topic}
-                  onChange={(e) => setTopic(e.target.value)}
-                  className="min-h-[100px] text-sm"
+                  rows={6}
+                  placeholder="Write your post copy here..."
+                  value={currentText}
+                  onChange={(e) => setCurrentText(e.target.value)}
+                  className="text-sm resize-y"
                 />
-              </div>
-
-              <div className="grid sm:grid-cols-3 gap-3">
-                <div className="space-y-1.5">
-                  <Label className="text-xs">Tone & Style</Label>
-                  <Select value={tone} onValueChange={setTone}>
-                    <SelectTrigger className="h-9 text-xs"><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="Visionary Thought Leader">Visionary Thought Leader</SelectItem>
-                      <SelectItem value="Executive & Strategic">Executive & Strategic</SelectItem>
-                      <SelectItem value="Technical & Architecture">Technical & Architecture</SelectItem>
-                      <SelectItem value="Contrarian & Bold">Contrarian & Provocative</SelectItem>
-                      <SelectItem value="Inspirational & Storytelling">Inspirational & Storytelling</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <div className="space-y-1.5">
-                  <Label className="text-xs">Target Audience</Label>
-                  <Select value={audience} onValueChange={setAudience}>
-                    <SelectTrigger className="h-9 text-xs"><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="Founders, CTOs & Engineering Leaders">Founders & CTOs</SelectItem>
-                      <SelectItem value="Senior Software Engineers & Architects">Software Architects</SelectItem>
-                      <SelectItem value="Product Managers & Designers">Product Leaders</SelectItem>
-                      <SelectItem value="General Tech & SaaS Professionals">General Tech Network</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <div className="space-y-1.5">
-                  <Label className="text-xs">Post Format</Label>
-                  <Select value={postFormat} onValueChange={(val: PostFormat) => setPostFormat(val)}>
-                    <SelectTrigger className="h-9 text-xs"><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="text">Text Commentary</SelectItem>
-                      <SelectItem value="image">Image + Caption</SelectItem>
-                      <SelectItem value="video">Video + Caption</SelectItem>
-                      <SelectItem value="article">Article / Link Preview</SelectItem>
-                      <SelectItem value="document">PDF Carousel Deck</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-        </div>
-      )}
-
-      {/* ── Step 2: Content Polish & Interactive Refinement ─────────────── */}
-      {step === 2 && (
-        <div className="space-y-4">
-          {/* Format Selector Pills */}
-          <Card>
-            <CardHeader className="pb-3">
-              <CardTitle className="text-base">1. Post Format</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2.5">
-                {formatOptions.map((fmt) => {
-                  const Icon = fmt.icon
-                  const active = postFormat === fmt.id
-                  return (
+                <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+                  <div className="flex items-center gap-2">
                     <button
-                      key={fmt.id}
-                      onClick={() => setPostFormat(fmt.id as PostFormat)}
-                      className={cn(
-                        'rounded-lg border-2 p-3 text-left transition-all',
-                        active
-                          ? 'border-blue-600 bg-blue-50/50 shadow-sm'
-                          : 'border-border hover:border-muted-foreground/30'
-                      )}
+                      type="button"
+                      onClick={() => setThreadPosts((prev) => [...prev, ''])}
+                      className="text-primary hover:underline inline-flex items-center gap-1"
                     >
-                      <Icon className={cn('h-5 w-5 mb-1.5', active ? 'text-blue-600' : 'text-muted-foreground')} />
-                      <p className="font-semibold text-xs leading-tight">{fmt.label}</p>
-                      <p className="text-[11px] text-muted-foreground mt-0.5 truncate">{fmt.desc}</p>
+                      <Plus className="h-3 w-3" /> Add thread / follow-up post
                     </button>
-                  )
-                })}
-              </div>
-            </CardContent>
-          </Card>
-
-          {/* Format Media Inputs */}
-          {postFormat === 'image' && (
-            <Card className="border-blue-200 bg-blue-50/20">
-              <CardHeader className="pb-2">
-                <CardTitle className="text-sm flex items-center gap-2">
-                  <ImageIcon className="h-4 w-4 text-blue-600" />
-                  Attach Image Graphic
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-3">
-                <input type="file" ref={fileInputRef} onChange={handleImageSelect} accept="image/*" className="hidden" />
-                <div className="flex flex-wrap gap-2">
-                  <Button type="button" variant="outline" size="sm" onClick={() => fileInputRef.current?.click()} className="gap-2 text-xs">
-                    <Upload className="h-4 w-4" />
-                    {imageFile ? 'Change Image' : 'Upload Image File'}
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => openStockLibrary('unsplash')}
-                    className="gap-2 text-xs border-blue-300 text-blue-700 hover:bg-blue-50"
-                  >
-                    <Globe className="h-4 w-4" />
-                    Browse Stock Photos
-                  </Button>
-                  {imageFile && (
-                    <Badge variant="secondary" className="gap-1.5 items-center text-xs">
-                      {imageFile.name}
-                      <X className="h-3 w-3 cursor-pointer" onClick={() => { setImageFile(null); setImagePreview(null) }} />
-                    </Badge>
-                  )}
+                    <button type="button" onClick={moderateContent} disabled={moderating} className="hover:underline">
+                      {moderating ? 'Checking...' : 'Check compliance'}
+                    </button>
+                  </div>
+                  <span className={cn('font-mono', currentText.length > activeCharLimit && 'text-destructive font-semibold')}>
+                    {currentText.length} / {activeCharLimit} chars
+                  </span>
                 </div>
-                <div className="space-y-1">
-                  <Label className="text-xs text-muted-foreground">Or provide Image URL directly</Label>
-                  <Input
-                    placeholder="https://images.unsplash.com/photo-..."
-                    value={imageUrl}
-                    onChange={(e) => { setImageUrl(e.target.value); setImagePreview(e.target.value); setImageFile(null) }}
-                    className="h-8 text-xs"
+              </div>
+
+              {modResult && (
+                <div className="rounded-md border px-3 py-2 text-xs flex items-center gap-2">
+                  {modResult.approved ? <CheckCircle className="h-4 w-4 text-emerald-500" /> : <AlertCircle className="h-4 w-4 text-amber-500" />}
+                  <span>Compliance score {modResult.score}/100 ({modResult.riskLevel}) — {modResult.feedback}</span>
+                </div>
+              )}
+
+              {/* Thread / Child Posts */}
+              {threadPosts.map((tp, idx) => (
+                <div key={idx} className="border rounded-md p-2.5 space-y-1.5 bg-muted/20">
+                  <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+                    <span>Follow-up #{idx + 2}</span>
+                    <button type="button" onClick={() => setThreadPosts((prev) => prev.filter((_, i) => i !== idx))} className="text-destructive">
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                  <Textarea
+                    rows={2}
+                    placeholder="Add next post in thread..."
+                    value={tp}
+                    onChange={(e) => setThreadPosts((prev) => prev.map((item, i) => (i === idx ? e.target.value : item)))}
+                    className="text-xs"
                   />
                 </div>
+              ))}
+
+              {/* Campaign Tags */}
+              <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                <Tag className="h-3.5 w-3.5 text-muted-foreground" />
+                {allTags.map((t) => {
+                  const active = selectedTags.includes(t.name)
+                  return (
+                    <Badge
+                      key={t._id}
+                      variant={active ? 'default' : 'outline'}
+                      className="cursor-pointer text-[10px]"
+                      onClick={() => setSelectedTags((prev) => (prev.includes(t.name) ? prev.filter((x) => x !== t.name) : [...prev, t.name]))}
+                    >
+                      #{t.name}
+                    </Badge>
+                  )
+                })}
+                <div className="flex items-center gap-1">
+                  <Input
+                    placeholder="New tag..."
+                    value={newTagName}
+                    onChange={(e) => setNewTagName(e.target.value)}
+                    onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), createTag())}
+                    className="h-6 w-24 text-[11px]"
+                  />
+                  <Button type="button" size="sm" variant="ghost" className="h-6 px-1.5 text-xs" onClick={createTag}>+</Button>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Format-Specific Media Cards */}
+          {postFormat === 'image' && (
+            <Card>
+              <CardHeader className="pb-2">
+                <CardTitle className="text-sm flex items-center gap-2"><ImageIcon className="h-4 w-4 text-primary" /> Image Attachment</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                <div className="flex flex-wrap gap-2">
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0]
+                      if (!f) return
+                      setImageFile(f)
+                      setImageUrl('')
+                      setImagePreview(URL.createObjectURL(f))
+                    }}
+                  />
+                  <Button type="button" variant="outline" size="sm" onClick={() => fileInputRef.current?.click()} className="gap-1.5 text-xs">
+                    <Upload className="h-3.5 w-3.5" /> Upload Image
+                  </Button>
+                  <Button type="button" variant="outline" size="sm" onClick={() => setMediaDialogOpen(true)} className="gap-1.5 text-xs">
+                    <Globe className="h-3.5 w-3.5" /> Library &amp; Stock Photos
+                  </Button>
+                </div>
+                <Input
+                  placeholder="Or paste public image URL (https://...)"
+                  value={imageUrl}
+                  onChange={(e) => { setImageUrl(e.target.value); setImagePreview(e.target.value); setImageFile(null) }}
+                  className="h-8 text-xs"
+                />
                 {imagePreview && (
-                  <div className="relative rounded-lg overflow-hidden border max-w-sm max-h-48 mt-2">
-                    <img src={imagePreview} alt="Preview" className="w-full h-full object-cover" />
+                  <div className="relative rounded-md overflow-hidden border max-w-xs">
+                    <img src={imagePreview} alt="Upload preview" className="w-full max-h-44 object-cover" />
                     <button
                       type="button"
                       onClick={() => { setImageFile(null); setImagePreview(null); setImageUrl('') }}
-                      className="absolute top-1 right-1 bg-black/60 text-white rounded-full p-0.5 hover:bg-black/80"
+                      className="absolute top-1 right-1 bg-black/70 text-white rounded-full p-1"
                     >
-                      <X className="h-3.5 w-3.5" />
+                      <X className="h-3 w-3" />
                     </button>
                   </div>
                 )}
@@ -1187,76 +1034,61 @@ export default function Composer() {
           )}
 
           {postFormat === 'video' && (
-            <Card className="border-blue-200 bg-blue-50/20">
+            <Card>
               <CardHeader className="pb-2">
-                <CardTitle className="text-sm flex items-center gap-2">
-                  <Video className="h-4 w-4 text-blue-600" />
-                  Attach Video Clip
-                </CardTitle>
+                <CardTitle className="text-sm flex items-center gap-2"><Video className="h-4 w-4 text-primary" /> Video / Reel / YouTube Short</CardTitle>
               </CardHeader>
               <CardContent className="space-y-3">
-                <input type="file" ref={videoInputRef} onChange={handleVideoSelect} onClick={(e) => { (e.target as HTMLInputElement).value = '' }} accept="video/*" className="hidden" />
-                <div className="flex flex-wrap gap-2 items-center">
-                  <Button type="button" variant="outline" size="sm" onClick={() => videoInputRef.current?.click()} className="gap-2 text-xs">
-                    <Upload className="h-4 w-4" />
-                    {videoFile ? 'Change Video File' : 'Upload Video File'}
-                  </Button>
-                  {videoFile && (
-                    <Badge variant="secondary" className="gap-1.5 items-center text-xs">
-                      <Video className="h-3 w-3 shrink-0" />
-                      <span className="truncate max-w-[200px]">{videoFile.name}</span>
-                      <span className="text-[10px] text-muted-foreground">({(videoFile.size / (1024 * 1024)).toFixed(1)} MB)</span>
-                      <X className="h-3 w-3 cursor-pointer" onClick={() => { setVideoFile(null); setVideoPreview(null) }} />
-                    </Badge>
-                  )}
-                </div>
-
-                <div className="space-y-1">
-                  <Label className="text-xs text-muted-foreground">Or provide Hosted Video URL directly</Label>
-                  <Input
-                    placeholder="https://res.cloudinary.com/... or https://example.com/video.mp4"
-                    value={videoUrl}
-                    onChange={(e) => { setVideoUrl(e.target.value); setVideoPreview(e.target.value); setVideoFile(null) }}
-                    className="h-8 text-xs"
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    ref={videoInputRef}
+                    type="file"
+                    accept="video/mp4,video/quicktime,video/webm,video/x-msvideo,video/x-matroska"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0]
+                      if (!f) return
+                      if (f.size > 50 * 1024 * 1024) return toast.error('Video must be 50 MB or smaller')
+                      setVideoFile(f)
+                      setVideoUrl('')
+                      setVideoPreview(URL.createObjectURL(f))
+                    }}
                   />
+                  <Button type="button" variant="outline" size="sm" onClick={() => videoInputRef.current?.click()} className="gap-1.5 text-xs">
+                    <Upload className="h-3.5 w-3.5" /> Select Video
+                  </Button>
+                  {videoFile && <Badge variant="secondary" className="text-xs">{videoFile.name}</Badge>}
                 </div>
-
+                <Input
+                  placeholder="Or paste hosted MP4 URL (https://...)"
+                  value={videoUrl}
+                  onChange={(e) => { setVideoUrl(e.target.value); setVideoPreview(e.target.value); setVideoFile(null) }}
+                  className="h-8 text-xs"
+                />
                 {videoPreview && (
-                  <div className="relative rounded-lg overflow-hidden border max-w-md mt-2 bg-black">
-                    <video src={videoPreview} controls className="w-full max-h-56 rounded-lg object-contain" />
+                  <div className="relative rounded-md overflow-hidden border max-w-sm bg-black">
+                    <video src={videoPreview} controls className="w-full max-h-48 object-contain" />
                     <button
                       type="button"
                       onClick={() => { setVideoFile(null); setVideoPreview(null); setVideoUrl('') }}
-                      className="absolute top-2 right-2 bg-black/70 text-white rounded-full p-1 hover:bg-black/90"
+                      className="absolute top-1.5 right-1.5 bg-black/70 text-white rounded-full p-1"
                     >
                       <X className="h-3.5 w-3.5" />
                     </button>
                   </div>
                 )}
 
+                {/* YouTube Settings (Shorts, Long Videos & Custom Thumbnail) */}
                 <div className="pt-3 border-t space-y-3">
                   <div className="flex items-center justify-between gap-2 flex-wrap">
                     <Label className="text-xs font-semibold flex items-center gap-1.5">
-                      <Youtube className="h-4 w-4 text-red-600" />
-                      YouTube Video Settings
+                      <Youtube className="h-4 w-4 text-red-500" /> YouTube Settings
                     </Label>
                     <div className="flex gap-1.5">
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant={youtubeVideoType === 'video' ? 'default' : 'outline'}
-                        className="h-7 text-xs"
-                        onClick={() => setYoutubeVideoType('video')}
-                      >
+                      <Button type="button" size="sm" variant={youtubeVideoType === 'video' ? 'default' : 'outline'} className="h-7 text-xs" onClick={() => setYoutubeVideoType('video')}>
                         Long Video
                       </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant={youtubeVideoType === 'short' ? 'default' : 'outline'}
-                        className="h-7 text-xs"
-                        onClick={() => setYoutubeVideoType('short')}
-                      >
+                      <Button type="button" size="sm" variant={youtubeVideoType === 'short' ? 'default' : 'outline'} className="h-7 text-xs" onClick={() => setYoutubeVideoType('short')}>
                         YouTube Short (≤60s, #Shorts)
                       </Button>
                     </div>
@@ -1264,23 +1096,12 @@ export default function Composer() {
                   <div className="grid sm:grid-cols-2 gap-3">
                     <div>
                       <Label className="text-xs">Video Title</Label>
-                      <Input
-                        placeholder="Catchy title (max 100 chars)"
-                        maxLength={100}
-                        value={youtubeTitle}
-                        onChange={(e) => setYoutubeTitle(e.target.value)}
-                        className="mt-1"
-                      />
+                      <Input placeholder="Catchy title (max 100 chars)" maxLength={100} value={youtubeTitle} onChange={(e) => setYoutubeTitle(e.target.value)} className="mt-1 h-8 text-xs" />
                     </div>
                     <div>
                       <Label className="text-xs">Privacy</Label>
-                      <Select
-                        value={youtubePrivacy}
-                        onValueChange={(v) => setYoutubePrivacy(v as 'public' | 'unlisted' | 'private')}
-                      >
-                        <SelectTrigger className="mt-1">
-                          <SelectValue />
-                        </SelectTrigger>
+                      <Select value={youtubePrivacy} onValueChange={(v) => setYoutubePrivacy(v as any)}>
+                        <SelectTrigger className="mt-1 h-8 text-xs"><SelectValue /></SelectTrigger>
                         <SelectContent>
                           <SelectItem value="public">Public</SelectItem>
                           <SelectItem value="unlisted">Unlisted</SelectItem>
@@ -1291,15 +1112,10 @@ export default function Composer() {
                   </div>
                   <div>
                     <Label className="text-xs">Tags (comma separated)</Label>
-                    <Input
-                      placeholder="ai, marketing, tutorial"
-                      value={youtubeTags}
-                      onChange={(e) => setYoutubeTags(e.target.value)}
-                      className="mt-1"
-                    />
+                    <Input placeholder="saas, product, tutorial" value={youtubeTags} onChange={(e) => setYoutubeTags(e.target.value)} className="mt-1 h-8 text-xs" />
                   </div>
-                  <div className="space-y-2 pt-1">
-                    <Label className="text-xs">Custom Thumbnail (Optional, JPG/PNG/WebP ≤ 2 MB)</Label>
+                  <div className="space-y-2">
+                    <Label className="text-xs">Custom Thumbnail (Optional, ≤ 2 MB)</Label>
                     <div className="flex flex-wrap items-center gap-2">
                       <input
                         ref={youtubeThumbnailInputRef}
@@ -1309,63 +1125,29 @@ export default function Composer() {
                         onChange={(e) => {
                           const file = e.target.files?.[0]
                           if (!file) return
-                          if (file.size > 2 * 1024 * 1024) {
-                            toast.error('YouTube thumbnail must be 2 MB or smaller')
-                            return
-                          }
+                          if (file.size > 2 * 1024 * 1024) return toast.error('Thumbnail must be 2 MB or smaller')
                           setYoutubeThumbnailFile(file)
                           setYoutubeThumbnailUrl('')
                           setYoutubeThumbnailPreview(URL.createObjectURL(file))
                         }}
                       />
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        className="h-8 text-xs gap-1.5"
-                        onClick={() => youtubeThumbnailInputRef.current?.click()}
-                      >
-                        <ImageIcon className="h-3.5 w-3.5" />
-                        Upload Thumbnail
+                      <Button type="button" variant="outline" size="sm" className="h-7 text-xs gap-1" onClick={() => youtubeThumbnailInputRef.current?.click()}>
+                        <ImageIcon className="h-3.5 w-3.5" /> Upload Thumbnail
                       </Button>
-                      {youtubeThumbnailFile && (
-                        <Badge variant="secondary" className="gap-1.5 items-center text-xs">
-                          {youtubeThumbnailFile.name}
-                          <X
-                            className="h-3 w-3 cursor-pointer"
-                            onClick={() => {
-                              setYoutubeThumbnailFile(null)
-                              setYoutubeThumbnailPreview(null)
-                            }}
-                          />
-                        </Badge>
-                      )}
+                      <Input
+                        placeholder="Or paste Thumbnail URL"
+                        value={youtubeThumbnailUrl}
+                        onChange={(e) => { setYoutubeThumbnailUrl(e.target.value); setYoutubeThumbnailPreview(e.target.value || null); setYoutubeThumbnailFile(null) }}
+                        className="flex-1 min-w-[180px] h-7 text-xs"
+                      />
                     </div>
-                    <Input
-                      placeholder="Or paste Thumbnail Image URL (https://...)"
-                      value={youtubeThumbnailUrl}
-                      onChange={(e) => {
-                        setYoutubeThumbnailUrl(e.target.value)
-                        setYoutubeThumbnailPreview(e.target.value || null)
-                        setYoutubeThumbnailFile(null)
-                      }}
-                      className="h-8 text-xs"
-                    />
                     {youtubeThumbnailPreview && (
-                      <div className="relative rounded-md overflow-hidden border w-48 aspect-video bg-muted">
-                        <img
-                          src={youtubeThumbnailPreview}
-                          alt="YouTube thumbnail preview"
-                          className="w-full h-full object-cover"
-                        />
+                      <div className="relative rounded border w-44 aspect-video overflow-hidden">
+                        <img src={youtubeThumbnailPreview} alt="YouTube thumbnail" className="w-full h-full object-cover" />
                         <button
                           type="button"
-                          onClick={() => {
-                            setYoutubeThumbnailFile(null)
-                            setYoutubeThumbnailPreview(null)
-                            setYoutubeThumbnailUrl('')
-                          }}
-                          className="absolute top-1 right-1 bg-black/70 text-white rounded-full p-0.5 hover:bg-black/90"
+                          onClick={() => { setYoutubeThumbnailFile(null); setYoutubeThumbnailPreview(null); setYoutubeThumbnailUrl('') }}
+                          className="absolute top-1 right-1 bg-black/70 text-white rounded-full p-0.5"
                         >
                           <X className="h-3 w-3" />
                         </button>
@@ -1378,457 +1160,235 @@ export default function Composer() {
           )}
 
           {postFormat === 'article' && (
-            <Card className="border-blue-200 bg-blue-50/20">
+            <Card>
               <CardHeader className="pb-2">
-                <CardTitle className="text-sm flex items-center gap-2">
-                  <LinkIcon className="h-4 w-4 text-blue-600" />
-                  Article / Link Preview Details
-                </CardTitle>
+                <CardTitle className="text-sm flex items-center gap-2"><LinkIcon className="h-4 w-4 text-primary" /> Link &amp; OpenGraph Preview</CardTitle>
               </CardHeader>
-              <CardContent className="space-y-3">
-                <div className="space-y-1">
-                  <Label className="text-xs">Destination URL *</Label>
-                  <Input
-                    placeholder="https://github.com/my-project or https://yourblog.com/article"
-                    value={linkUrl}
-                    onChange={(e) => setLinkUrl(e.target.value)}
-                    className="h-9 text-sm"
-                  />
+              <CardContent className="space-y-2.5">
+                <div className="flex gap-2">
+                  <Input placeholder="https://example.com/article" value={linkUrl} onChange={(e) => setLinkUrl(e.target.value)} className="h-8 text-xs" />
+                  <Button type="button" size="sm" variant="outline" className="h-8 text-xs" onClick={fetchLinkMetadata} disabled={linkPreviewLoading}>
+                    {linkPreviewLoading ? 'Fetching...' : 'Fetch Meta'}
+                  </Button>
                 </div>
-                <div className="grid sm:grid-cols-2 gap-3">
-                  <div className="space-y-1">
-                    <Label className="text-xs">Preview Title (Optional)</Label>
-                    <Input
-                      placeholder="e.g. Scaling AI Workloads in Production"
-                      value={linkTitle}
-                      onChange={(e) => setLinkTitle(e.target.value)}
-                      className="h-8 text-xs"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <Label className="text-xs">Preview Description (Optional)</Label>
-                    <Input
-                      placeholder="Brief card summary"
-                      value={linkDesc}
-                      onChange={(e) => setLinkDesc(e.target.value)}
-                      className="h-8 text-xs"
-                    />
-                  </div>
-                </div>
+                <Input placeholder="Link title" value={linkTitle} onChange={(e) => setLinkTitle(e.target.value)} className="h-8 text-xs" />
+                <Input placeholder="Short description" value={linkDesc} onChange={(e) => setLinkDesc(e.target.value)} className="h-8 text-xs" />
               </CardContent>
             </Card>
           )}
 
           {postFormat === 'document' && (
-            <Card className="border-blue-200 bg-blue-50/20">
+            <Card>
               <CardHeader className="pb-2">
-                <CardTitle className="text-sm flex items-center gap-2">
-                  <FileUp className="h-4 w-4 text-blue-600" />
-                  PDF Slide Deck / Carousel Upload
-                </CardTitle>
+                <CardTitle className="text-sm flex items-center gap-2"><FileUp className="h-4 w-4 text-primary" /> PDF Document / Carousel</CardTitle>
               </CardHeader>
-              <CardContent className="space-y-3">
-                <input type="file" ref={docInputRef} onChange={handleDocSelect} accept="application/pdf" className="hidden" />
-                <div className="flex gap-2 items-center">
-                  <Button type="button" variant="outline" size="sm" onClick={() => docInputRef.current?.click()} className="gap-2 text-xs">
-                    <Upload className="h-4 w-4" />
-                    {docFile ? 'Replace PDF' : 'Upload PDF Document'}
-                  </Button>
-                  {docFile && (
-                    <Badge variant="secondary" className="gap-1.5 items-center text-xs">
-                      <FileUp className="h-3 w-3 shrink-0" /> {docFile.name} ({(docFile.size / 1024).toFixed(0)} KB)
-                      <X className="h-3 w-3 cursor-pointer" onClick={() => setDocFile(null)} />
-                    </Badge>
-                  )}
-                </div>
-                <div className="space-y-1">
-                  <Label className="text-xs">Document Title</Label>
-                  <Input
-                    placeholder="e.g. 5 Architectural Shifts in 2026"
-                    value={docTitle}
-                    onChange={(e) => setDocTitle(e.target.value)}
-                    className="h-8 text-xs"
-                  />
+              <CardContent className="space-y-2.5">
+                <Input placeholder="Document title" value={docTitle} onChange={(e) => setDocTitle(e.target.value)} className="h-8 text-xs" />
+                <input ref={docInputRef} type="file" accept="application/pdf" className="hidden" onChange={(e) => setDocFile(e.target.files?.[0] || null)} />
+                <div className="flex items-center gap-2">
+                  <Button type="button" variant="outline" size="sm" className="h-8 text-xs" onClick={() => docInputRef.current?.click()}>Select PDF</Button>
+                  {docFile && <Badge variant="secondary" className="text-xs">{docFile.name}</Badge>}
                 </div>
               </CardContent>
             </Card>
           )}
 
-          {/* Main Commentary & One-Click AI Refine Studio */}
+          {(selectedPlatforms.includes('reddit') || selectedPlatforms.includes('pinterest')) && (
+            <Card>
+              <CardHeader className="pb-2"><CardTitle className="text-sm">Channel Target Settings</CardTitle></CardHeader>
+              <CardContent className="grid sm:grid-cols-2 gap-3">
+                {selectedPlatforms.includes('reddit') && (
+                  <div>
+                    <Label className="text-xs">Reddit Subreddit</Label>
+                    <Input placeholder="e.g. SaaS" value={subreddit} onChange={(e) => setSubreddit(e.target.value)} className="mt-1 h-8 text-xs" />
+                  </div>
+                )}
+                {selectedPlatforms.includes('pinterest') && (
+                  <div>
+                    <Label className="text-xs">Pinterest Board ID</Label>
+                    <Input placeholder="Board ID" value={pinterestBoardId} onChange={(e) => setPinterestBoardId(e.target.value)} className="mt-1 h-8 text-xs" />
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          )}
+
+          {/* Scheduling & Submit Controls */}
           <Card>
-            <CardHeader className="pb-2">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <div>
-                  <CardTitle className="text-base">2. Post Commentary & Copy</CardTitle>
-                  <CardDescription className="text-xs">Review and use one-click AI refinements</CardDescription>
-                </div>
-
-                {/* AI Refinement Action Pills */}
-                <div className="flex items-center gap-1.5 flex-wrap">
+            <CardContent className="p-4 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    { id: 'now', label: 'Publish Now', icon: Send },
+                    { id: 'schedule', label: 'Schedule', icon: Clock },
+                    { id: 'queue', label: 'Add to Queue', icon: Layers },
+                    { id: 'draft', label: 'Save Draft', icon: FileText },
+                  ] as const
+                ).map((mode) => (
                   <Button
-                    variant="outline"
+                    key={mode.id}
+                    type="button"
                     size="sm"
-                    onClick={() => refineContent('hook')}
-                    disabled={!!refiningAction || !content.trim()}
-                    className="h-7 text-[11px] gap-1 px-2 text-blue-700 bg-blue-50/60 border-blue-200 hover:bg-blue-100"
+                    variant={publishMode === mode.id ? 'default' : 'outline'}
+                    className="h-8 text-xs gap-1.5"
+                    onClick={() => setPublishMode(mode.id)}
                   >
-                    {refiningAction === 'hook' ? <Loader2 className="h-3 w-3 animate-spin" /> : <Zap className="h-3 w-3 text-amber-500" />}
-                    Punchier Hook
+                    <mode.icon className="h-3.5 w-3.5" /> {mode.label}
                   </Button>
-
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => refineContent('shorten')}
-                    disabled={!!refiningAction || !content.trim()}
-                    className="h-7 text-[11px] gap-1 px-2"
-                  >
-                    {refiningAction === 'shorten' ? <Loader2 className="h-3 w-3 animate-spin" /> : <Scissors className="h-3 w-3" />}
-                    Trim & Shorten
-                  </Button>
-
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => refineContent('expand')}
-                    disabled={!!refiningAction || !content.trim()}
-                    className="h-7 text-[11px] gap-1 px-2"
-                  >
-                    {refiningAction === 'expand' ? <Loader2 className="h-3 w-3 animate-spin" /> : <Lightbulb className="h-3 w-3" />}
-                    Add Framework
-                  </Button>
-
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => refineContent('hashtags')}
-                    disabled={!!refiningAction || !content.trim()}
-                    className="h-7 text-[11px] gap-1 px-2"
-                  >
-                    {refiningAction === 'hashtags' ? <Loader2 className="h-3 w-3 animate-spin" /> : <Hash className="h-3 w-3" />}
-                    Hashtags
-                  </Button>
-                </div>
-              </div>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              <Textarea
-                placeholder="Write or edit your thought leadership post..."
-                value={content}
-                onChange={(e) => setContent(e.target.value)}
-                className="min-h-[220px] font-sans text-sm leading-relaxed"
-              />
-
-              <div className="flex items-center justify-between text-xs text-muted-foreground pt-1">
-                <div className="flex items-center gap-3">
-                  <span>{content.length} chars</span>
-                  <span>•</span>
-                  <span>{content.split(/\s+/).filter(Boolean).length} words</span>
-                  <span>•</span>
-                  <span className={cn(
-                    content.length >= 800 && content.length <= 2000 ? 'text-green-600 font-medium' : ''
-                  )}>
-                    {content.length >= 800 && content.length <= 2000 ? 'Optimal LinkedIn Length' : 'Estimated read: ~45s'}
-                  </span>
-                </div>
-
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={moderate}
-                  disabled={moderating || !content.trim()}
-                  className="h-7 text-xs"
-                >
-                  {moderating ? <Loader2 className="h-3 w-3 animate-spin mr-1" /> : <AlertCircle className="h-3 w-3 mr-1" />}
-                  Check Compliance
-                </Button>
-              </div>
-
-              {modResult && (
-                <div className={cn(
-                  'rounded-lg p-2.5 text-xs flex items-center gap-2',
-                  modResult.safe ? 'bg-green-50 text-green-700 border border-green-200' : 'bg-amber-50 text-amber-700 border border-amber-200'
-                )}>
-                  {modResult.safe ? <CheckCircle className="h-4 w-4 shrink-0" /> : <AlertCircle className="h-4 w-4 shrink-0" />}
-                  <span>{modResult.safe ? `Safety score: ${modResult.score}/100 • Passed compliance moderation.` : 'Potential compliance flags detected.'}</span>
-                </div>
-              )}
-            </CardContent>
-          </Card>
-        </div>
-      )}
-
-      {/* ── Step 3: Distribution & Publishing ──────────────────────────── */}
-      {step === 3 && (
-        <div className="space-y-4">
-          <Card>
-            <CardHeader className="pb-3">
-              <CardTitle className="text-base">Target Accounts</CardTitle>
-              <CardDescription>Select connected accounts to publish this {postFormat} post to</CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              {accounts.length === 0 ? (
-                <p className="text-sm text-muted-foreground">No accounts connected. Please go to Connect Platforms to link LinkedIn.</p>
-              ) : (
-                <div className="grid sm:grid-cols-2 gap-3">
-                  {accounts.map((acc) => {
-                    const selected = selectedPlatforms.includes(acc.platform)
-                    return (
-                      <div
-                        key={acc._id}
-                        onClick={() => togglePlatform(acc.platform)}
-                        className={cn(
-                          'flex items-center gap-3 p-3 rounded-lg border-2 cursor-pointer transition-all',
-                          selected ? 'border-blue-600 bg-blue-50/40' : 'border-border hover:border-muted-foreground/30'
-                        )}
-                      >
-                        <Checkbox checked={selected} onCheckedChange={() => togglePlatform(acc.platform)} />
-                        {acc.platform === 'linkedin' ? (
-                          <Linkedin className="h-5 w-5 text-blue-600 shrink-0" />
-                        ) : acc.platform === 'youtube' ? (
-                          <Youtube className="h-5 w-5 text-red-600 shrink-0" />
-                        ) : (
-                          <Twitter className="h-5 w-5 text-sky-500 shrink-0" />
-                        )}
-                        <div className="truncate">
-                          <p className="font-semibold text-xs capitalize">{acc.platform}</p>
-                          <p className="text-[11px] text-muted-foreground truncate">{acc.name || acc.platformUsername}</p>
-                        </div>
-                      </div>
-                    )
-                  })}
-                </div>
-              )}
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader className="pb-3">
-              <CardTitle className="text-base">Publishing Mode</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="grid sm:grid-cols-3 gap-3">
-                <button
-                  type="button"
-                  onClick={() => setPublishMode('now')}
-                  className={cn(
-                    'rounded-lg border-2 p-3 text-left transition-all',
-                    publishMode === 'now' ? 'border-blue-600 bg-blue-50/50' : 'border-border hover:border-muted-foreground/30'
-                  )}
-                >
-                  <Send className={cn('h-5 w-5 mb-1.5', publishMode === 'now' ? 'text-blue-600' : 'text-muted-foreground')} />
-                  <p className="font-semibold text-xs">Publish Now</p>
-                  <p className="text-[11px] text-muted-foreground">Live post immediately</p>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setPublishMode('schedule')}
-                  className={cn(
-                    'rounded-lg border-2 p-3 text-left transition-all',
-                    publishMode === 'schedule' ? 'border-blue-600 bg-blue-50/50' : 'border-border hover:border-muted-foreground/30'
-                  )}
-                >
-                  <Clock className={cn('h-5 w-5 mb-1.5', publishMode === 'schedule' ? 'text-blue-600' : 'text-muted-foreground')} />
-                  <p className="font-semibold text-xs">Schedule</p>
-                  <p className="text-[11px] text-muted-foreground">Pick date & time</p>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setPublishMode('queue')}
-                  className={cn(
-                    'rounded-lg border-2 p-3 text-left transition-all',
-                    publishMode === 'queue' ? 'border-blue-600 bg-blue-50/50' : 'border-border hover:border-muted-foreground/30'
-                  )}
-                >
-                  <FileText className={cn('h-5 w-5 mb-1.5', publishMode === 'queue' ? 'text-blue-600' : 'text-muted-foreground')} />
-                  <p className="font-semibold text-xs">Save to Queue</p>
-                  <p className="text-[11px] text-muted-foreground">Review or publish later</p>
-                </button>
-              </div>
-
-              {publishMode === 'schedule' && (
-                <div className="space-y-2 pt-2">
-                  <Label>Scheduled Date & Time *</Label>
+                ))}
+                {publishMode === 'schedule' && (
                   <Input
                     type="datetime-local"
                     value={scheduledFor}
                     onChange={(e) => setScheduledFor(e.target.value)}
-                    className="max-w-xs"
+                    className="h-8 w-52 text-xs"
                   />
-                </div>
-              )}
+                )}
+              </div>
+
+              <Button onClick={publish} disabled={publishing || selectedPlatforms.length === 0} className="h-9 px-5 text-xs font-semibold gap-1.5">
+                {publishing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
+                {publishing
+                  ? 'Processing...'
+                  : publishMode === 'now'
+                    ? 'Publish Now'
+                    : publishMode === 'schedule'
+                      ? 'Schedule Post'
+                      : publishMode === 'draft'
+                        ? 'Save Draft'
+                        : 'Save to Queue'}
+              </Button>
             </CardContent>
           </Card>
         </div>
-      )}
 
-      {/* ── Navigation Buttons ──────────────────────────────────────────── */}
-      <div className="flex items-center justify-between pt-2">
-        <Button
-          variant="outline"
-          onClick={() => {
-            if (step === 2 && method === 'manual') setStep(0)
-            else setStep((s) => Math.max(0, s - 1))
-          }}
-          disabled={step === 0 || publishing || generating}
-        >
-          <ChevronLeft className="mr-1.5 h-4 w-4" /> Back
-        </Button>
+        {/* RIGHT: LIVE PLATFORM PREVIEW */}
+        <div className="space-y-3">
+          <Card className="sticky top-4">
+            <CardHeader className="pb-2 flex flex-row items-center justify-between gap-2">
+              <div>
+                <CardTitle className="text-sm flex items-center gap-1.5"><Eye className="h-4 w-4 text-primary" /> Live Feed Preview</CardTitle>
+                <CardDescription className="text-xs">Visual rendering for selected channel</CardDescription>
+              </div>
+              {selectedPlatforms.length > 0 && (
+                <Select value={previewPlatform} onValueChange={setPreviewPlatform}>
+                  <SelectTrigger className="w-32 h-7 text-xs capitalize"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {selectedPlatforms.map((p) => (
+                      <SelectItem key={p} value={p} className="capitalize">{p}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <div className="rounded-xl border bg-background p-4 space-y-3">
+                <div className="flex items-center gap-2.5">
+                  <div className="h-9 w-9 rounded-full bg-primary/15 flex items-center justify-center">
+                    <PlatformIcon platform={previewPlatform} className="h-4 w-4" />
+                  </div>
+                  <div>
+                    <p className="text-xs font-semibold">{activeAccount?.name || activeAccount?.platformUsername || 'Your Channel'}</p>
+                    <p className="text-[11px] text-muted-foreground capitalize">{previewPlatform} · Preview</p>
+                  </div>
+                </div>
 
-        {step < 3 ? (
-          <Button
-            onClick={() => {
-              if (step === 0 && method === 'manual') setStep(2)
-              else if (step === 0 && method === 'ai') setStep(1)
-              else if (step === 1) generateThoughtLeadership()
-              else if (step === 2) setStep(3)
-            }}
-            disabled={
-              (step === 1 && (!topic.trim() || generating)) ||
-              (step === 2 && !content.trim())
-            }
-            className={cn(
-              step === 1 ? 'bg-blue-600 hover:bg-blue-700 text-white gap-2 font-medium shadow-sm' : ''
-            )}
-          >
-            {step === 1 && generating ? (
-              <>
-                <Loader2 className="h-4 w-4 animate-spin" />
-                <span>{generationPhase}</span>
-              </>
-            ) : (
-              <>
-                {step === 1 ? (
-                  <>
-                    <Sparkles className="h-4 w-4 text-amber-300" />
-                    <span>Generate Thought Leadership</span>
-                  </>
-                ) : (
-                  <span>Continue</span>
+                {previewPlatform === 'youtube' && (
+                  <p className="text-sm font-semibold">
+                    {youtubeTitle || previewText.split('\n')[0] || 'YouTube Video Title'}
+                    {youtubeVideoType === 'short' ? ' #Shorts' : ''}
+                  </p>
                 )}
-                <ChevronRight className="ml-1.5 h-4 w-4" />
-              </>
-            )}
-          </Button>
-        ) : (
-          <Button
-            onClick={publish}
-            disabled={publishing || selectedPlatforms.length === 0}
-            className="gap-2 bg-blue-600 hover:bg-blue-700 text-white font-medium"
-          >
-            {publishing ? (
-              <>
-                <Loader2 className="h-4 w-4 animate-spin" />
-                Publishing...
-              </>
-            ) : (
-              <>
-                <Send className="h-4 w-4" />
-                {publishMode === 'now' ? 'Publish Now' : publishMode === 'schedule' ? 'Schedule Post' : 'Save to Queue'}
-              </>
-            )}
-          </Button>
-        )}
+
+                <p className="text-xs whitespace-pre-wrap leading-relaxed text-foreground/90">
+                  {previewText || 'Start typing on the left to see a live channel preview...'}
+                </p>
+
+                {postFormat === 'image' && imagePreview && (
+                  <img src={imagePreview} alt="Post preview" className="w-full rounded-lg border max-h-64 object-cover" />
+                )}
+
+                {postFormat === 'video' && (youtubeThumbnailPreview || videoPreview) && (
+                  <div className={cn('rounded-lg overflow-hidden border bg-black', youtubeVideoType === 'short' && previewPlatform === 'youtube' ? 'max-w-[220px] aspect-[9/16] mx-auto' : 'aspect-video')}>
+                    {previewPlatform === 'youtube' && youtubeThumbnailPreview ? (
+                      <img src={youtubeThumbnailPreview} alt="Video thumbnail" className="w-full h-full object-cover" />
+                    ) : videoPreview ? (
+                      <video src={videoPreview} controls className="w-full h-full object-contain" />
+                    ) : null}
+                  </div>
+                )}
+
+                {postFormat === 'article' && linkUrl && (
+                  <div className="rounded-lg border p-2.5 bg-muted/30 space-y-0.5 text-xs">
+                    <p className="font-semibold truncate">{linkTitle || linkUrl}</p>
+                    <p className="text-[11px] text-muted-foreground truncate">{linkUrl}</p>
+                  </div>
+                )}
+              </div>
+            </CardContent>
+          </Card>
+        </div>
       </div>
 
-      {/* ── Unsplash / Pexels Media Selector Dialog ───────────────────────── */}
+      {/* Media Library & Stock Photos Dialog */}
       <Dialog open={mediaDialogOpen} onOpenChange={setMediaDialogOpen}>
         <DialogContent className="sm:max-w-2xl max-h-[80vh] flex flex-col">
           <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <ImageIcon className="h-5 w-5 text-blue-600" />
-              Stock Photo Library
-            </DialogTitle>
-            <DialogDescription>
-              Search millions of free photos from Unsplash and Pexels
-            </DialogDescription>
+            <DialogTitle>Select Media Asset</DialogTitle>
+            <DialogDescription>Pick from your workspace Media Library or search Unsplash &amp; Pexels.</DialogDescription>
           </DialogHeader>
-
-          <Tabs value={activeMediaTab} onValueChange={(v) => handleMediaTabChange(v as 'unsplash' | 'pexels')} className="flex-1 flex flex-col min-h-0">
-            <TabsList className="grid w-full grid-cols-2">
-              <TabsTrigger value="unsplash" className="text-xs gap-1.5">Unsplash</TabsTrigger>
-              <TabsTrigger value="pexels" className="text-xs gap-1.5">Pexels</TabsTrigger>
+          <Tabs value={activeMediaTab} onValueChange={(v) => setActiveMediaTab(v as any)} className="flex-1 overflow-hidden flex flex-col">
+            <TabsList>
+              <TabsTrigger value="library">Media Library ({libraryAssets.length})</TabsTrigger>
+              <TabsTrigger value="unsplash">Unsplash</TabsTrigger>
+              <TabsTrigger value="pexels">Pexels</TabsTrigger>
             </TabsList>
-
-            {/* Search Bar */}
-            <div className="flex gap-2 mt-3">
-              <Input
-                placeholder="Search photos (e.g. technology, workspace, AI)..."
-                value={mediaSearchQuery}
-                onChange={(e) => setMediaSearchQuery(e.target.value)}
-                onKeyDown={(e) => { if (e.key === 'Enter') searchMedia(activeMediaTab === 'unsplash' ? 'unsplash' : 'pexels') }}
-                className="h-9 text-sm"
-              />
-              <Button
-                type="button"
-                size="sm"
-                onClick={() => searchMedia(activeMediaTab === 'unsplash' ? 'unsplash' : 'pexels')}
-                disabled={searchingMedia || !mediaSearchQuery.trim()}
-                className="gap-1.5 px-4"
-              >
-                {searchingMedia ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
-                Search
-              </Button>
-            </div>
-
-            {/* Unsplash Results */}
-            <TabsContent value="unsplash" className="flex-1 overflow-y-auto mt-3">
-              {unsplashResults.length === 0 ? (
-                <div className="flex flex-col items-center justify-center py-12 text-muted-foreground">
-                  <Search className="h-10 w-10 mb-3 opacity-40" />
-                  <p className="text-sm font-medium">Search Unsplash for free photos</p>
-                  <p className="text-xs mt-1">Type a keyword and press Enter or click Search</p>
-                </div>
-              ) : (
-                <div className="grid grid-cols-3 gap-2">
-                  {unsplashResults.map((photo) => (
-                    <button
-                      key={photo.id}
-                      type="button"
-                      onClick={() => selectMediaImage(photo.url)}
-                      className="group relative aspect-square rounded-lg overflow-hidden border hover:ring-2 hover:ring-blue-500 transition-all"
-                    >
-                      <img src={photo.thumb} alt={photo.alt} className="w-full h-full object-cover" loading="lazy" />
-                      <div className="absolute inset-0 bg-black/0 group-hover:bg-black/40 transition-all flex items-end">
-                        <span className="text-white text-[10px] px-1.5 py-1 opacity-0 group-hover:opacity-100 transition-opacity truncate w-full">
-                          by {photo.author}
-                        </span>
-                      </div>
-                    </button>
-                  ))}
-                </div>
-              )}
+            <TabsContent value="library" className="flex-1 overflow-y-auto pt-3">
+              <div className="grid grid-cols-3 gap-2.5">
+                {libraryAssets.map((a) => (
+                  <button
+                    key={a._id}
+                    type="button"
+                    onClick={() => {
+                      if (a.resourceType === 'video') {
+                        setPostFormat('video'); setVideoUrl(a.url); setVideoPreview(a.url); setVideoFile(null)
+                      } else {
+                        setPostFormat('image'); setImageUrl(a.url); setImagePreview(a.url); setImageFile(null)
+                      }
+                      setMediaDialogOpen(false)
+                    }}
+                    className="rounded border overflow-hidden aspect-video hover:ring-2 hover:ring-primary"
+                  >
+                    <img src={a.url} alt={a.title || 'Asset'} className="w-full h-full object-cover" />
+                  </button>
+                ))}
+              </div>
             </TabsContent>
-
-            {/* Pexels Results */}
-            <TabsContent value="pexels" className="flex-1 overflow-y-auto mt-3">
-              {pexelsResults.length === 0 ? (
-                <div className="flex flex-col items-center justify-center py-12 text-muted-foreground">
-                  <Search className="h-10 w-10 mb-3 opacity-40" />
-                  <p className="text-sm font-medium">Search Pexels for free photos</p>
-                  <p className="text-xs mt-1">Type a keyword and press Enter or click Search</p>
-                </div>
-              ) : (
-                <div className="grid grid-cols-3 gap-2">
-                  {pexelsResults.map((photo) => (
-                    <button
-                      key={photo.id}
-                      type="button"
-                      onClick={() => selectMediaImage(photo.url)}
-                      className="group relative aspect-square rounded-lg overflow-hidden border hover:ring-2 hover:ring-blue-500 transition-all"
-                    >
-                      <img src={photo.thumb} alt={photo.alt} className="w-full h-full object-cover" loading="lazy" />
-                      <div className="absolute inset-0 bg-black/0 group-hover:bg-black/40 transition-all flex items-end">
-                        <span className="text-white text-[10px] px-1.5 py-1 opacity-0 group-hover:opacity-100 transition-opacity truncate w-full">
-                          by {photo.photographer}
-                        </span>
-                      </div>
-                    </button>
-                  ))}
-                </div>
-              )}
+            <TabsContent value="unsplash" className="flex-1 overflow-y-auto space-y-3 pt-3">
+              <div className="flex gap-2">
+                <Input placeholder="Search Unsplash..." value={mediaSearchQuery} onChange={(e) => setMediaSearchQuery(e.target.value)} />
+                <Button size="sm" onClick={searchStock} disabled={searchingMedia}><Search className="h-4 w-4" /></Button>
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                {unsplashResults.map((p) => (
+                  <button key={p.id} type="button" onClick={() => { setImageUrl(p.url); setImagePreview(p.url); setImageFile(null); setMediaDialogOpen(false) }} className="rounded border overflow-hidden aspect-video">
+                    <img src={p.thumb} alt={p.alt} className="w-full h-full object-cover" />
+                  </button>
+                ))}
+              </div>
+            </TabsContent>
+            <TabsContent value="pexels" className="flex-1 overflow-y-auto space-y-3 pt-3">
+              <div className="flex gap-2">
+                <Input placeholder="Search Pexels..." value={mediaSearchQuery} onChange={(e) => setMediaSearchQuery(e.target.value)} />
+                <Button size="sm" onClick={searchStock} disabled={searchingMedia}><Search className="h-4 w-4" /></Button>
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                {pexelsResults.map((p) => (
+                  <button key={p.id} type="button" onClick={() => { setImageUrl(p.url); setImagePreview(p.url); setImageFile(null); setMediaDialogOpen(false) }} className="rounded border overflow-hidden aspect-video">
+                    <img src={p.thumb} alt={p.alt} className="w-full h-full object-cover" />
+                  </button>
+                ))}
+              </div>
             </TabsContent>
           </Tabs>
         </DialogContent>

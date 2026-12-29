@@ -1,0 +1,80 @@
+import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
+import { Toaster } from 'sonner'
+import { AuthProvider } from '@/lib/auth'
+import { ProtectedRoute } from '@/components/ProtectedRoute'
+import DashboardLayout from '@/layouts/DashboardLayout'
+import Landing from '@/pages/Landing'
+import Login from '@/pages/Login'
+import Register from '@/pages/Register'
+import Terms from '@/pages/Terms'
+import FacebookPrivacy from '@/pages/FacebookPrivacy'
+import PublicBio from '@/pages/PublicBio'
+import ClientReview from '@/pages/ClientReview'
+import Dashboard from '@/pages/dashboard/Dashboard'
+import Composer from '@/pages/dashboard/Composer'
+import Calendar from '@/pages/dashboard/Calendar'
+import Analytics from '@/pages/dashboard/Analytics'
+import Connect from '@/pages/dashboard/Connect'
+import Queue from '@/pages/dashboard/Queue'
+import Settings from '@/pages/dashboard/Settings'
+import Automation from '@/pages/dashboard/Automation'
+import AIStudio from '@/pages/dashboard/AIStudio'
+import BusinessProfile from '@/pages/dashboard/BusinessProfile'
+import MediaLibrary from '@/pages/dashboard/MediaLibrary'
+import Campaigns from '@/pages/dashboard/Campaigns'
+import Inbox from '@/pages/dashboard/Inbox'
+import Billing from '@/pages/dashboard/Billing'
+import Team from '@/pages/dashboard/Team'
+import SuperAdmin from '@/pages/dashboard/SuperAdmin'
+import LinkInBio from '@/pages/dashboard/LinkInBio'
+import Competitors from '@/pages/dashboard/Competitors'
+
+export default function App() {
+  return (
+    <AuthProvider>
+      <BrowserRouter>
+        <Routes>
+          <Route path="/" element={<Landing />} />
+          <Route path="/login" element={<Login />} />
+          <Route path="/register" element={<Register />} />
+          <Route path="/terms" element={<Terms />} />
+          <Route path="/facebook/privacy" element={<FacebookPrivacy />} />
+          <Route path="/bio/:slug" element={<PublicBio />} />
+          <Route path="/review/:token" element={<ClientReview />} />
+
+          <Route
+            path="/dashboard"
+            element={
+              <ProtectedRoute>
+                <DashboardLayout />
+              </ProtectedRoute>
+            }
+          >
+            <Route index element={<Dashboard />} />
+            <Route path="composer" element={<Composer />} />
+            <Route path="ai-studio" element={<AIStudio />} />
+            <Route path="media" element={<MediaLibrary />} />
+            <Route path="calendar" element={<Calendar />} />
+            <Route path="analytics" element={<Analytics />} />
+            <Route path="connect" element={<Connect />} />
+            <Route path="queue" element={<Queue />} />
+            <Route path="campaigns" element={<Campaigns />} />
+            <Route path="competitors" element={<Competitors />} />
+            <Route path="bio" element={<LinkInBio />} />
+            <Route path="inbox" element={<Inbox />} />
+            <Route path="business" element={<BusinessProfile />} />
+            <Route path="automation" element={<Automation />} />
+            <Route path="team" element={<Team />} />
+            <Route path="billing" element={<Billing />} />
+            <Route path="settings" element={<Settings />} />
+            <Route path="admin" element={<SuperAdmin />} />
+          </Route>
+
+          <Route path="*" element={<Navigate to="/dashboard" replace />} />
+        </Routes>
+
+        <Toaster position="top-right" richColors expand={false} duration={4000} />
+      </BrowserRouter>
+    </AuthProvider>
+  )
+}

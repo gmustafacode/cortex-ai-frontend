@@ -75,9 +75,10 @@ export default function Landing() {
       <footer className="border-t py-6 px-4 text-xs text-muted-foreground">
         <div className="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-2">
           <span>© {new Date().getFullYear()} Cortex AI</span>
-          <div className="flex gap-4">
-            <Link to="/terms" className="hover:text-foreground">Terms</Link>
-            <Link to="/facebook/privacy" className="hover:text-foreground">Privacy</Link>
+          <div className="flex flex-wrap gap-4">
+            <Link to="/privacy" className="hover:text-foreground">Privacy Policy</Link>
+            <Link to="/terms" className="hover:text-foreground">Terms of Service</Link>
+            <a href="mailto:developerssphere@gmail.com" className="hover:text-foreground">Contact</a>
           </div>
         </div>
       </footer>

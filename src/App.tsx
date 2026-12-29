@@ -7,6 +7,7 @@ import Landing from '@/pages/Landing'
 import Login from '@/pages/Login'
 import Register from '@/pages/Register'
 import Terms from '@/pages/Terms'
+import Privacy from '@/pages/Privacy'
 import FacebookPrivacy from '@/pages/FacebookPrivacy'
 import PublicBio from '@/pages/PublicBio'
 import ClientReview from '@/pages/ClientReview'
@@ -38,6 +39,8 @@ export default function App() {
           <Route path="/login" element={<Login />} />
           <Route path="/register" element={<Register />} />
           <Route path="/terms" element={<Terms />} />
+          <Route path="/privacy" element={<Privacy />} />
+          <Route path="/privary" element={<Navigate to="/privacy" replace />} />
           <Route path="/facebook/privacy" element={<FacebookPrivacy />} />
           <Route path="/bio/:slug" element={<PublicBio />} />
           <Route path="/review/:token" element={<ClientReview />} />

@@ -36,6 +36,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   KeyRound,
+  WalletCards,
 } from 'lucide-react'
 
 const baseSections = [
@@ -70,6 +71,12 @@ const baseSections = [
       { href: '/dashboard/autopost', label: 'RSS Autopost', icon: Rss },
       { href: '/dashboard/automation', label: 'Automation', icon: Zap },
       { href: '/dashboard/developer', label: 'Webhooks & API', icon: Webhook },
+    ],
+  },
+  {
+    label: 'Advertising',
+    items: [
+      { href: '/dashboard/ads/accounts', label: 'Ad Accounts', icon: WalletCards },
     ],
   },
   {

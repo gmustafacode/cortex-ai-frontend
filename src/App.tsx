@@ -43,6 +43,7 @@ import Plugs from '@/pages/dashboard/Plugs'
 import ChannelsRules from '@/pages/dashboard/ChannelsRules'
 import PlatformAccess from '@/pages/dashboard/PlatformAccess'
 import NotificationCenter from '@/pages/dashboard/NotificationCenter'
+import AdAccounts from '@/pages/dashboard/AdAccounts'
 
 export default function App() {
   return (
@@ -97,6 +98,8 @@ export default function App() {
               <Route path="inbox" element={<Inbox />} />
               <Route path="business" element={<BusinessProfile />} />
               <Route path="platform-access" element={<PlatformAccess />} />
+              <Route path="ads" element={<Navigate to="/dashboard/ads/accounts" replace />} />
+              <Route path="ads/accounts" element={<AdAccounts />} />
               <Route path="notifications" element={<NotificationCenter />} />
               <Route path="support" element={<Navigate to="/dashboard/notifications?tab=conversations" replace />} />
               <Route path="automation" element={<Automation />} />

@@ -37,6 +37,8 @@ import {
   PanelLeftOpen,
   KeyRound,
   WalletCards,
+  Wand2,
+  FolderKanban,
 } from 'lucide-react'
 
 const baseSections = [
@@ -76,7 +78,12 @@ const baseSections = [
   {
     label: 'Advertising',
     items: [
+      { href: '/dashboard/ads', label: 'Ads Overview', icon: Megaphone, exact: true },
+      { href: '/dashboard/ads/campaigns', label: 'Ad Campaigns', icon: FolderKanban },
+      { href: '/dashboard/ads/campaigns/new', label: 'Create Campaign', icon: Wand2 },
       { href: '/dashboard/ads/accounts', label: 'Ad Accounts', icon: WalletCards },
+      { href: '/dashboard/ads/ad-groups', label: 'Ad Groups & Sets', icon: Layers },
+      { href: '/dashboard/ads/creatives', label: 'Ads & Creatives', icon: Image },
     ],
   },
   {

@@ -44,6 +44,9 @@ import ChannelsRules from '@/pages/dashboard/ChannelsRules'
 import PlatformAccess from '@/pages/dashboard/PlatformAccess'
 import NotificationCenter from '@/pages/dashboard/NotificationCenter'
 import AdAccounts from '@/pages/dashboard/AdAccounts'
+import AdsOverview from '@/pages/dashboard/AdsOverview'
+import AdCampaigns from '@/pages/dashboard/AdCampaigns'
+import CreateAdCampaign from '@/pages/dashboard/CreateAdCampaign'
 
 export default function App() {
   return (
@@ -98,8 +101,13 @@ export default function App() {
               <Route path="inbox" element={<Inbox />} />
               <Route path="business" element={<BusinessProfile />} />
               <Route path="platform-access" element={<PlatformAccess />} />
-              <Route path="ads" element={<Navigate to="/dashboard/ads/accounts" replace />} />
+              <Route path="ads" element={<AdsOverview />} />
               <Route path="ads/accounts" element={<AdAccounts />} />
+              <Route path="ads/campaigns" element={<AdCampaigns />} />
+              <Route path="ads/campaigns/new" element={<CreateAdCampaign />} />
+              <Route path="ads/ad-groups" element={<AdCampaigns />} />
+              <Route path="ads/creatives" element={<AdCampaigns />} />
+              <Route path="ads/settings" element={<AdCampaigns />} />
               <Route path="notifications" element={<NotificationCenter />} />
               <Route path="support" element={<Navigate to="/dashboard/notifications?tab=conversations" replace />} />
               <Route path="automation" element={<Automation />} />

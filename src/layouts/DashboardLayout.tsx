@@ -84,6 +84,7 @@ const baseSections = [
       { href: '/dashboard/ads/accounts', label: 'Ad Accounts', icon: WalletCards },
       { href: '/dashboard/ads/meta', label: 'Meta Ads Hub', icon: Megaphone },
       { href: '/dashboard/ads/google', label: 'Google & YouTube Ads', icon: Megaphone },
+      { href: '/dashboard/ads/tiktok', label: 'TikTok Ads Hub', icon: Megaphone },
       { href: '/dashboard/ads/ad-groups', label: 'Ad Groups & Sets', icon: Layers },
       { href: '/dashboard/ads/creatives', label: 'Ads & Creatives', icon: Image },
     ],

@@ -107,6 +107,7 @@ export default function CreateAdCampaign() {
   const [cta, setCta] = useState('LEARN_MORE')
   const [destinationUrl, setDestinationUrl] = useState('https://')
   const [utmParams, setUtmParams] = useState('utm_source=cortexai&utm_medium=paid')
+  const [tiktokAuthCode, setTiktokAuthCode] = useState('')
   const [selectedMediaUrls, setSelectedMediaUrls] = useState<any[]>([])
   const [aiCopyLoading, setAiCopyLoading] = useState(false)
 
@@ -252,6 +253,7 @@ export default function CreateAdCampaign() {
         callToAction: cta,
         destinationUrl,
         utmParameters: utmParams,
+        tiktokAuthCode: tiktokAuthCode.trim() || undefined,
         mediaUrls: selectedMediaUrls,
       },
     },
@@ -713,6 +715,17 @@ export default function CreateAdCampaign() {
                   <Input value={utmParams} onChange={(e) => setUtmParams(e.target.value)} className="mt-1" />
                 </div>
               </div>
+              {adFormat === 'spark_ads' && (
+                <div>
+                  <Label>TikTok Spark Ads Authorization Code (item_id / Auth Code) *</Label>
+                  <Input
+                    value={tiktokAuthCode}
+                    onChange={(e) => setTiktokAuthCode(e.target.value)}
+                    placeholder="Paste authorized TikTok post item code generated from TikTok app"
+                    className="mt-1 font-mono"
+                  />
+                </div>
+              )}
               <div className="space-y-2">
                 <Label className="flex items-center gap-1.5"><ImageIcon className="h-3.5 w-3.5" /> Select Media Library Assets ({selectedMediaUrls.length} selected)</Label>
                 {mediaAssets.length === 0 ? (

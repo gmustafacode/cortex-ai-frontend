@@ -48,6 +48,7 @@ import AdsOverview from '@/pages/dashboard/AdsOverview'
 import AdCampaigns from '@/pages/dashboard/AdCampaigns'
 import CreateAdCampaign from '@/pages/dashboard/CreateAdCampaign'
 import MetaAdsHub from '@/pages/dashboard/MetaAdsHub'
+import GoogleAdsHub from '@/pages/dashboard/GoogleAdsHub'
 
 export default function App() {
   return (
@@ -105,6 +106,7 @@ export default function App() {
               <Route path="ads" element={<AdsOverview />} />
               <Route path="ads/accounts" element={<AdAccounts />} />
               <Route path="ads/meta" element={<MetaAdsHub />} />
+              <Route path="ads/google" element={<GoogleAdsHub />} />
               <Route path="ads/campaigns" element={<AdCampaigns />} />
               <Route path="ads/campaigns/new" element={<CreateAdCampaign />} />
               <Route path="ads/ad-groups" element={<AdCampaigns />} />

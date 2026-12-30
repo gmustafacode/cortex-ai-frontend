@@ -39,6 +39,7 @@ import {
   WalletCards,
   Wand2,
   FolderKanban,
+  Activity,
 } from 'lucide-react'
 
 const baseSections = [
@@ -85,6 +86,7 @@ const baseSections = [
       { href: '/dashboard/ads/meta', label: 'Meta Ads Hub', icon: Megaphone },
       { href: '/dashboard/ads/google', label: 'Google & YouTube Ads', icon: Megaphone },
       { href: '/dashboard/ads/tiktok', label: 'TikTok Ads Hub', icon: Megaphone },
+      { href: '/dashboard/ads/linkedin', label: 'LinkedIn Ads Hub', icon: Megaphone },
       { href: '/dashboard/ads/ad-groups', label: 'Ad Groups & Sets', icon: Layers },
       { href: '/dashboard/ads/creatives', label: 'Ads & Creatives', icon: Image },
     ],
@@ -95,6 +97,7 @@ const baseSections = [
       { href: '/dashboard/business', label: 'Brand Profile', icon: Building2 },
       { href: '/dashboard/platform-access', label: 'Platform Access & Approval', icon: KeyRound },
       { href: '/dashboard/team', label: 'Team & Roles', icon: Users },
+      { href: '/dashboard/usage', label: 'Usage & Quotas', icon: Activity },
       { href: '/dashboard/billing', label: 'Billing', icon: CreditCard },
       { href: '/dashboard/settings', label: 'Settings', icon: Settings },
     ],

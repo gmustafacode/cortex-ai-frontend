@@ -7,7 +7,6 @@ import {
   startOfWeek,
   endOfWeek,
   eachDayOfInterval,
-  isSameDay,
   isSameMonth,
   addMonths,
   subMonths,
@@ -15,10 +14,21 @@ import {
   subWeeks,
   addDays,
   subDays,
-  setHours,
-  setMinutes,
 } from 'date-fns'
 import api from '@/lib/api'
+import {
+  detectBrowserTimeZone,
+  formatInTimeZone,
+  getDateKeyInTimeZone,
+  getLocalParts,
+  getStoredPreferredTimeZone,
+  getUtcOffsetLabel,
+  isValidTimeZone,
+  setStoredPreferredTimeZone,
+  zonedLocalToUtcIso,
+} from '@/lib/timezone'
+import { getPlatformLabel } from '@/lib/platforms'
+import PlatformIcon from '@/components/PlatformIcon'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -34,6 +44,7 @@ import {
   Share2,
   XCircle,
   Clock,
+  Globe,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { toast } from 'sonner'
@@ -42,6 +53,7 @@ interface CalEvent {
   id: string
   _id: string
   date: string
+  timezone?: string
   title: string
   contentText?: string
   status: string
@@ -56,11 +68,15 @@ interface CalEvent {
 const WEEK_HOURS = Array.from({ length: 16 }, (_, idx) => idx + 7) // 07:00 .. 22:00
 
 const STATUS_STYLE: Record<string, string> = {
-  published: 'bg-emerald-500/15 border-emerald-500/40 text-emerald-400',
+  published: 'bg-emerald-500/15 border-emerald-500/40 text-emerald-700 dark:text-emerald-300',
   scheduled: 'bg-primary/15 border-primary/40 text-primary',
-  pending: 'bg-amber-500/15 border-amber-500/40 text-amber-400',
-  awaiting_approval: 'bg-amber-500/15 border-amber-500/40 text-amber-400',
-  queued: 'bg-sky-500/15 border-sky-500/40 text-sky-400',
+  pending: 'bg-amber-500/15 border-amber-500/40 text-amber-700 dark:text-amber-300',
+  awaiting_approval: 'bg-amber-500/15 border-amber-500/40 text-amber-700 dark:text-amber-300',
+  queued: 'bg-sky-500/15 border-sky-500/40 text-sky-700 dark:text-sky-300',
+  uploading: 'bg-indigo-500/15 border-indigo-500/40 text-indigo-700 dark:text-indigo-300',
+  processing: 'bg-indigo-500/15 border-indigo-500/40 text-indigo-700 dark:text-indigo-300',
+  publishing: 'bg-indigo-500/15 border-indigo-500/40 text-indigo-700 dark:text-indigo-300',
+  retrying: 'bg-orange-500/15 border-orange-500/40 text-orange-700 dark:text-orange-300',
   failed: 'bg-destructive/15 border-destructive/40 text-destructive',
   needs_action: 'bg-destructive/15 border-destructive/40 text-destructive',
   draft: 'bg-muted border-border text-muted-foreground',
@@ -78,6 +94,7 @@ export default function Calendar() {
   const [activeEvent, setActiveEvent] = useState<CalEvent | null>(null)
   const [dragEventId, setDragEventId] = useState<string | null>(null)
   const [reviewUrl, setReviewUrl] = useState<string | null>(null)
+  const [timeZone, setTimeZone] = useState<string>(() => getStoredPreferredTimeZone())
 
   const loadEvents = () => {
     setLoading(true)
@@ -89,6 +106,16 @@ export default function Calendar() {
 
   useEffect(() => {
     loadEvents()
+    api.get('/preferences')
+      .then((res) => {
+        const data = res.data || {}
+        const tz = data.timezoneConfigured && isValidTimeZone(data.timezone)
+          ? data.timezone
+          : detectBrowserTimeZone()
+        setTimeZone(tz)
+        setStoredPreferredTimeZone(tz)
+      })
+      .catch(() => {})
   }, [])
 
   const filteredEvents = useMemo(() => {
@@ -102,7 +129,7 @@ export default function Calendar() {
 
   const allPlatforms = useMemo(() => {
     const set = new Set<string>()
-    events.forEach((e) => (e.platforms?.length ? e.platforms : [e.platform || '']).forEach((p) => p && set.add(p)))
+    events.forEach((e) => (e.platforms?.length ? e.platforms : [e.platform || '']).forEach((p) => p && p !== 'general' && set.add(p)))
     return Array.from(set)
   }, [events])
 
@@ -127,12 +154,21 @@ export default function Calendar() {
     return day === 0 ? 6 : day - 1
   }, [anchorDate])
 
-  const openComposerAt = (targetDate: Date) => {
-    const localIso = format(targetDate, "yyyy-MM-dd'T'HH:mm")
-    navigate(`/dashboard/composer?scheduledFor=${encodeURIComponent(localIso)}`)
+  const todayKey = useMemo(() => getDateKeyInTimeZone(new Date(), timeZone), [timeZone])
+  const nowParts = useMemo(() => getLocalParts(new Date(), timeZone), [timeZone])
+  const nowHour = nowParts?.hour ?? new Date().getHours()
+
+  const buildLocalSlotString = (day: Date, hour: number, minute = 0) => {
+    const ymd = format(day, 'yyyy-MM-dd')
+    return `${ymd}T${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`
   }
 
-  const handleDropOnTarget = async (targetDate: Date) => {
+  const openComposerAt = (day: Date, hour = 10) => {
+    const localStr = buildLocalSlotString(day, hour, 0)
+    navigate(`/dashboard/composer?scheduledFor=${encodeURIComponent(localStr)}&tz=${encodeURIComponent(timeZone)}`)
+  }
+
+  const handleDropOnTarget = async (day: Date, hour = 10) => {
     if (!dragEventId) return
     const dragged = events.find((e) => e._id === dragEventId)
     setDragEventId(null)
@@ -140,11 +176,15 @@ export default function Calendar() {
       toast.info('Only scheduled queue posts can be dragged to reschedule.')
       return
     }
+    const localStr = buildLocalSlotString(day, hour, 0)
+    const utcIso = zonedLocalToUtcIso(localStr, timeZone)
+    if (!utcIso) return
     try {
       await api.patch(`/posts/scheduled/${dragged._id}/reschedule`, {
-        scheduledAt: targetDate.toISOString(),
+        scheduledAt: utcIso,
+        timezone: timeZone,
       })
-      toast.success(`Rescheduled to ${format(targetDate, 'MMM d, HH:mm')}`)
+      toast.success(`Rescheduled to ${formatInTimeZone(utcIso, timeZone)} (${timeZone})`)
       loadEvents()
     } catch (err: any) {
       toast.error(err?.response?.data?.message || 'Reschedule failed')
@@ -205,16 +245,21 @@ export default function Calendar() {
     }
   }
 
-  const nowHour = new Date().getHours()
+  const eventPlatform = (ev: CalEvent) => ev.platforms?.[0] || ev.platform || 'general'
 
   return (
     <div className="p-5 sm:p-6 space-y-4 max-w-[1440px] mx-auto">
-      {/* Studio Calendar Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">Content Calendar</h1>
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-2xl font-bold tracking-tight">Content Calendar</h1>
+            <Badge variant="outline" className="gap-1 text-[11px] font-normal">
+              <Globe className="h-3 w-3 text-primary" />
+              {timeZone} ({getUtcOffsetLabel(timeZone)})
+            </Badge>
+          </div>
           <p className="text-xs text-muted-foreground">
-            Click any slot to create a post, or drag scheduled cards across dates to reschedule.
+            All times shown in {timeZone}. Click any slot to schedule or drag scheduled cards to reschedule.
           </p>
         </div>
 
@@ -252,7 +297,7 @@ export default function Calendar() {
             </Button>
           </div>
 
-          <Button size="sm" className="h-8 gap-1.5 text-xs" onClick={() => openComposerAt(setMinutes(setHours(anchorDate, 10), 0))}>
+          <Button size="sm" className="h-8 gap-1.5 text-xs" onClick={() => openComposerAt(anchorDate, 10)}>
             <Plus className="h-3.5 w-3.5" /> Schedule Post
           </Button>
         </div>
@@ -269,10 +314,11 @@ export default function Calendar() {
               key={p}
               size="sm"
               variant={platformFilter === p ? 'secondary' : 'ghost'}
-              className="h-7 text-xs capitalize"
+              className="h-7 text-xs gap-1"
               onClick={() => setPlatformFilter(p)}
             >
-              {p}
+              <PlatformIcon platform={p} className="h-3 w-3" />
+              {getPlatformLabel(p)}
             </Button>
           ))}
         </div>
@@ -291,20 +337,19 @@ export default function Calendar() {
         </div>
       </div>
 
-      {/* Calendar Canvas */}
       {loading ? (
         <Skeleton className="h-[540px] w-full rounded-lg" />
       ) : view === 'week' ? (
         <Card className="overflow-hidden">
           <div className="overflow-x-auto">
             <div className="min-w-[820px]">
-              {/* Day Headers */}
               <div className="grid grid-cols-[64px_repeat(7,minmax(0,1fr))] border-b bg-muted/40">
                 <div className="p-2 text-[10px] font-mono text-muted-foreground text-center border-r">TIME</div>
                 {weekDays.map((day) => {
-                  const isToday = isSameDay(day, new Date())
+                  const dayKey = format(day, 'yyyy-MM-dd')
+                  const isToday = dayKey === todayKey
                   return (
-                    <div key={day.toISOString()} className={cn('p-2 text-center border-r last:border-r-0', isToday && 'bg-primary/10')}>
+                    <div key={dayKey} className={cn('p-2 text-center border-r last:border-r-0', isToday && 'bg-primary/10')}>
                       <p className="text-[11px] text-muted-foreground uppercase">{format(day, 'EEE')}</p>
                       <p className={cn('text-sm font-bold', isToday && 'text-primary')}>{format(day, 'd')}</p>
                     </div>
@@ -312,7 +357,6 @@ export default function Calendar() {
                 })}
               </div>
 
-              {/* Hour Grid */}
               <div className="divide-y max-h-[640px] overflow-y-auto">
                 {WEEK_HOURS.map((hr) => (
                   <div key={hr} className={cn('grid grid-cols-[64px_repeat(7,minmax(0,1fr))] min-h-[72px]', hr === nowHour && 'bg-primary/[0.03]')}>
@@ -320,44 +364,52 @@ export default function Calendar() {
                       {String(hr).padStart(2, '0')}:00
                     </div>
                     {weekDays.map((day) => {
-                      const slotDate = setMinutes(setHours(day, hr), 0)
+                      const dayKey = format(day, 'yyyy-MM-dd')
                       const slotEvents = filteredEvents.filter((ev) => {
-                        const d = new Date(ev.date)
-                        return isSameDay(d, day) && d.getHours() === hr
+                        const parts = getLocalParts(ev.date, timeZone)
+                        if (!parts) return false
+                        const evKey = `${String(parts.year).padStart(4, '0')}-${String(parts.month).padStart(2, '0')}-${String(parts.day).padStart(2, '0')}`
+                        return evKey === dayKey && parts.hour === hr
                       })
                       return (
                         <div
-                          key={`${day.toISOString()}-${hr}`}
+                          key={`${dayKey}-${hr}`}
                           onDragOver={(e) => e.preventDefault()}
-                          onDrop={() => handleDropOnTarget(slotDate)}
-                          onClick={() => slotEvents.length === 0 && openComposerAt(slotDate)}
+                          onDrop={() => handleDropOnTarget(day, hr)}
+                          onClick={() => slotEvents.length === 0 && openComposerAt(day, hr)}
                           className="border-r last:border-r-0 p-1 space-y-1 hover:bg-muted/30 transition-colors cursor-pointer group"
                         >
-                          {slotEvents.map((ev) => (
-                            <div
-                              key={ev.id}
-                              draggable={ev.type === 'scheduled'}
-                              onDragStart={(e) => {
-                                e.stopPropagation()
-                                setDragEventId(ev._id)
-                              }}
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                setReviewUrl(null)
-                                setActiveEvent(ev)
-                              }}
-                              className={cn(
-                                'rounded border px-2 py-1 text-[11px] cursor-pointer space-y-0.5',
-                                STATUS_STYLE[ev.status] || STATUS_STYLE.draft
-                              )}
-                            >
-                              <div className="flex items-center justify-between gap-1 font-semibold uppercase text-[9px]">
-                                <span>{ev.platforms?.[0] || ev.platform}</span>
-                                <span>{format(new Date(ev.date), 'HH:mm')}</span>
+                          {slotEvents.map((ev) => {
+                            const plt = eventPlatform(ev)
+                            return (
+                              <div
+                                key={ev.id}
+                                draggable={ev.type === 'scheduled'}
+                                onDragStart={(e) => {
+                                  e.stopPropagation()
+                                  setDragEventId(ev._id)
+                                }}
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  setReviewUrl(null)
+                                  setActiveEvent(ev)
+                                }}
+                                className={cn(
+                                  'rounded border px-2 py-1 text-[11px] cursor-pointer space-y-0.5',
+                                  STATUS_STYLE[ev.status] || STATUS_STYLE.draft
+                                )}
+                              >
+                                <div className="flex items-center justify-between gap-1 font-semibold text-[9px]">
+                                  <span className="flex items-center gap-1 truncate">
+                                    <PlatformIcon platform={plt} className="h-2.5 w-2.5 shrink-0" />
+                                    {getPlatformLabel(plt)}
+                                  </span>
+                                  <span>{formatInTimeZone(ev.date, timeZone, { month: undefined, day: undefined, year: undefined, hour: '2-digit', minute: '2-digit', hour12: false })}</span>
+                                </div>
+                                <p className="truncate font-medium">{ev.title || '(No text)'}</p>
                               </div>
-                              <p className="truncate font-medium">{ev.title || '(No text)'}</p>
-                            </div>
-                          ))}
+                            )
+                          })}
                           {slotEvents.length === 0 && (
                             <div className="opacity-0 group-hover:opacity-100 h-full flex items-center justify-center text-[10px] text-muted-foreground">
                               + Add
@@ -387,14 +439,15 @@ export default function Calendar() {
                 <div key={`pad-${i}`} className="min-h-[110px] bg-muted/20" />
               ))}
               {monthDays.map((day) => {
-                const dayEvents = filteredEvents.filter((e) => isSameDay(new Date(e.date), day))
-                const isToday = isSameDay(day, new Date())
+                const dayKey = format(day, 'yyyy-MM-dd')
+                const dayEvents = filteredEvents.filter((e) => getDateKeyInTimeZone(e.date, timeZone) === dayKey)
+                const isToday = dayKey === todayKey
                 return (
                   <div
-                    key={day.toISOString()}
+                    key={dayKey}
                     onDragOver={(e) => e.preventDefault()}
-                    onDrop={() => handleDropOnTarget(setMinutes(setHours(day, 10), 0))}
-                    onClick={() => openComposerAt(setMinutes(setHours(day, 10), 0))}
+                    onDrop={() => handleDropOnTarget(day, 10)}
+                    onClick={() => openComposerAt(day, 10)}
                     className={cn(
                       'min-h-[110px] p-2 hover:bg-muted/30 transition-colors cursor-pointer space-y-1',
                       !isSameMonth(day, anchorDate) && 'opacity-50'
@@ -425,7 +478,7 @@ export default function Calendar() {
                         }}
                         className={cn('text-[11px] px-1.5 py-0.5 rounded border truncate', STATUS_STYLE[ev.status] || STATUS_STYLE.draft)}
                       >
-                        {format(new Date(ev.date), 'HH:mm')} · {ev.platforms?.[0] || 'post'} · {ev.title}
+                        {formatInTimeZone(ev.date, timeZone, { month: undefined, day: undefined, year: undefined, hour: '2-digit', minute: '2-digit', hour12: false })} · {getPlatformLabel(eventPlatform(ev))} · {ev.title}
                       </div>
                     ))}
                     {dayEvents.length > 3 && (
@@ -440,34 +493,43 @@ export default function Calendar() {
       ) : (
         <Card>
           <CardContent className="p-4 space-y-2.5">
-            {filteredEvents.filter((e) => isSameDay(new Date(e.date), anchorDate)).length === 0 ? (
-              <div className="py-12 text-center text-sm text-muted-foreground space-y-2">
-                <p>No posts scheduled for {format(anchorDate, 'EEEE, MMM d')}.</p>
-                <Button size="sm" onClick={() => openComposerAt(setMinutes(setHours(anchorDate, 10), 0))}>
-                  <Plus className="h-3.5 w-3.5 mr-1.5" /> Schedule Post for This Day
-                </Button>
-              </div>
-            ) : (
-              filteredEvents
-                .filter((e) => isSameDay(new Date(e.date), anchorDate))
+            {(() => {
+              const anchorKey = format(anchorDate, 'yyyy-MM-dd')
+              const dayEvents = filteredEvents
+                .filter((e) => getDateKeyInTimeZone(e.date, timeZone) === anchorKey)
                 .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime())
-                .map((ev) => (
-                  <div
-                    key={ev.id}
-                    onClick={() => { setReviewUrl(null); setActiveEvent(ev) }}
-                    className="flex items-center justify-between gap-3 rounded-lg border p-3.5 hover:bg-muted/30 cursor-pointer"
-                  >
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <div className="flex items-center gap-2 text-xs">
-                        <Badge variant="outline" className="uppercase text-[10px]">{ev.platforms?.join(', ')}</Badge>
-                        <span className="font-mono text-muted-foreground">{format(new Date(ev.date), 'HH:mm')}</span>
-                        <Badge variant="outline" className={STATUS_STYLE[ev.status] || STATUS_STYLE.draft}>{ev.status}</Badge>
-                      </div>
-                      <p className="text-sm font-medium truncate">{ev.contentText || ev.title}</p>
-                    </div>
+              if (dayEvents.length === 0) {
+                return (
+                  <div className="py-12 text-center text-sm text-muted-foreground space-y-2">
+                    <p>No posts scheduled for {format(anchorDate, 'EEEE, MMM d')} ({timeZone}).</p>
+                    <Button size="sm" onClick={() => openComposerAt(anchorDate, 10)}>
+                      <Plus className="h-3.5 w-3.5 mr-1.5" /> Schedule Post for This Day
+                    </Button>
                   </div>
-                ))
-            )}
+                )
+              }
+              return dayEvents.map((ev) => (
+                <div
+                  key={ev.id}
+                  onClick={() => { setReviewUrl(null); setActiveEvent(ev) }}
+                  className="flex items-center justify-between gap-3 rounded-lg border p-3.5 hover:bg-muted/30 cursor-pointer"
+                >
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      <Badge variant="outline" className="gap-1 text-[10px]">
+                        <PlatformIcon platform={eventPlatform(ev)} className="h-3 w-3" />
+                        {(ev.platforms?.length ? ev.platforms : [ev.platform || 'general']).map(getPlatformLabel).join(', ')}
+                      </Badge>
+                      <span className="font-mono text-muted-foreground">
+                        {formatInTimeZone(ev.date, timeZone, { month: undefined, day: undefined, year: undefined, hour: '2-digit', minute: '2-digit', hour12: true })} {timeZone}
+                      </span>
+                      <Badge variant="outline" className={STATUS_STYLE[ev.status] || STATUS_STYLE.draft}>{ev.status.replace('_', ' ')}</Badge>
+                    </div>
+                    <p className="text-sm font-medium truncate">{ev.contentText || ev.title}</p>
+                  </div>
+                </div>
+              ))
+            })()}
           </CardContent>
         </Card>
       )}
@@ -476,17 +538,22 @@ export default function Calendar() {
       <Dialog open={Boolean(activeEvent)} onOpenChange={(o) => !o && setActiveEvent(null)}>
         <DialogContent className="max-w-lg">
           <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 capitalize">
-              {activeEvent?.platforms?.join(', ')} Post
+            <DialogTitle className="flex items-center gap-2">
+              {activeEvent && (
+                <>
+                  <PlatformIcon platform={eventPlatform(activeEvent)} className="h-4 w-4" />
+                  <span>{(activeEvent.platforms?.length ? activeEvent.platforms : [activeEvent.platform || 'general']).map(getPlatformLabel).join(', ')} Post</span>
+                </>
+              )}
               {activeEvent?.status && (
                 <Badge variant="outline" className={STATUS_STYLE[activeEvent.status] || STATUS_STYLE.draft}>
-                  {activeEvent.status}
+                  {activeEvent.status.replace('_', ' ')}
                 </Badge>
               )}
             </DialogTitle>
             <DialogDescription className="flex items-center gap-1.5 text-xs">
               <Clock className="h-3.5 w-3.5" />
-              {activeEvent?.date ? format(new Date(activeEvent.date), 'PPpp') : ''}
+              {activeEvent?.date ? `${formatInTimeZone(activeEvent.date, timeZone)} • ${timeZone} (${getUtcOffsetLabel(timeZone, activeEvent.date)})` : ''}
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3 text-sm">
@@ -510,7 +577,7 @@ export default function Calendar() {
                   <CheckCircle2 className="h-3.5 w-3.5" /> Approve
                 </Button>
               )}
-              {activeEvent && activeEvent.status !== 'published' && (
+              {activeEvent && activeEvent.status !== 'published' && activeEvent.status !== 'cancelled' && (
                 <Button size="sm" onClick={() => publishNow(activeEvent._id)} className="gap-1 text-xs">
                   <Send className="h-3.5 w-3.5" /> Publish Now
                 </Button>

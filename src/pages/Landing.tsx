@@ -14,12 +14,36 @@ import {
 } from 'lucide-react'
 
 const capabilities = [
-  { icon: Calendar, title: 'Visual Calendar & Queues', desc: 'Month, week, and day timelines with drag-and-drop rescheduling and timezone-aware workers.' },
-  { icon: Link2, title: '32 Social & Publishing Channels', desc: 'Direct OAuth for YouTube, TikTok, Instagram, Facebook & LinkedIn plus 25+ extended integrations.' },
-  { icon: Sparkles, title: 'Studio Composer & Previews', desc: 'Per-platform copy overrides, Shorts/Thumbnails, live feed previews, sets, tags, and signatures.' },
-  { icon: ShieldCheck, title: 'Human-Approved Automation', desc: 'Every AI draft and RSS import passes mandatory review and expiring client approval links.' },
-  { icon: Webhook, title: 'Plugs, Webhooks & Public API', desc: 'Engagement auto-plugs, signed HMAC webhooks, and x-api-key workflows for n8n and Make.' },
-  { icon: BarChart3, title: 'Verified Channel Analytics', desc: 'Real post engagement metrics, subscriber/follower totals, competitors, and CSV/PDF reports.' },
+  {
+    icon: Calendar,
+    title: 'Timezone-Accurate Calendar & Queues',
+    desc: 'Schedule across IANA timezones with atomic job execution, retry recovery, and clean queue/history tracking.',
+  },
+  {
+    icon: Link2,
+    title: '5 Verified Core Social Platforms',
+    desc: 'Direct OAuth & official media publishing for Facebook, Instagram, YouTube, TikTok, and LinkedIn with multi-account support.',
+  },
+  {
+    icon: Sparkles,
+    title: 'Platform-Wise Composer & AI SEO',
+    desc: 'Isolated platform drafts, chunked resumable YouTube uploads, live feed previews, and brand-aware AI SEO optimization.',
+  },
+  {
+    icon: ShieldCheck,
+    title: 'Human-Approved Workflows & Quotas',
+    desc: 'Every AI draft and RSS import keeps human approval in control, backed by transparent "1 post = 1 credit" multi-account quotas.',
+  },
+  {
+    icon: Webhook,
+    title: 'Plugs, Webhooks & Public API',
+    desc: 'Engagement auto-plugs, signed HMAC webhooks, and metered x-api-key public API endpoints for automation workflows.',
+  },
+  {
+    icon: BarChart3,
+    title: 'Verified Channel Analytics',
+    desc: 'Real post engagement metrics, follower totals, competitor snapshots, and printable campaign analytics.',
+  },
 ]
 
 export default function Landing() {
@@ -35,6 +59,7 @@ export default function Landing() {
           </Link>
           <div className="flex items-center gap-3 text-sm">
             <Link to="/pricing" className="text-muted-foreground hover:text-foreground hidden sm:inline">Pricing</Link>
+            <Link to="/zero-paradox" className="text-muted-foreground hover:text-foreground hidden sm:inline">Zero Paradox</Link>
             <Button variant="ghost" size="sm" asChild><Link to="/login">Sign in</Link></Button>
             <Button size="sm" asChild><Link to="/register">Start Free <ArrowRight className="ml-1.5 h-3.5 w-3.5" /></Link></Button>
           </div>
@@ -44,17 +69,18 @@ export default function Landing() {
       <main className="flex-1">
         <section className="max-w-5xl mx-auto px-5 py-20 text-center space-y-6">
           <div className="inline-flex items-center gap-2 rounded-md border bg-card px-3 py-1 text-xs font-medium text-muted-foreground">
-            <Inbox className="h-3.5 w-3.5 text-primary" /> Multi-channel Social Publishing Studio
+            <Inbox className="h-3.5 w-3.5 text-primary" /> Built by Zero Paradox · 5-Platform Social Publishing Studio
           </div>
           <h1 className="text-4xl md:text-6xl font-extrabold tracking-tight leading-[1.08]">
-            Schedule, preview, and publish everywhere with <span className="text-primary">Cortex AI</span>
+            Schedule, optimize, and publish reliably with <span className="text-primary">Cortex AI</span>
           </h1>
           <p className="text-base md:text-lg text-muted-foreground max-w-2xl mx-auto">
-            Manage YouTube, TikTok, Instagram, Facebook, LinkedIn, and 25+ creator channels from a unified calendar, composer, analytics suite, and approval workflow.
+            Manage Facebook, Instagram, YouTube, TikTok, and LinkedIn from a unified platform-wise composer, timezone-aware calendar, verified analytics suite, and approval workflow.
           </p>
           <div className="flex flex-wrap justify-center gap-3 pt-2">
             <Button size="lg" asChild><Link to="/register">Create Workspace <ArrowRight className="ml-2 h-4 w-4" /></Link></Button>
-            <Button size="lg" variant="outline" asChild><Link to="/pricing">View Plans</Link></Button>
+            <Button size="lg" variant="outline" asChild><Link to="/pricing">View PKR Plans</Link></Button>
+            <Button size="lg" variant="ghost" asChild><Link to="/zero-paradox">About Zero Paradox</Link></Button>
           </div>
         </section>
 
@@ -77,12 +103,13 @@ export default function Landing() {
 
       <footer className="border-t py-6 px-5 text-xs text-muted-foreground">
         <div className="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-2">
-          <span>© {new Date().getFullYear()} Cortex AI</span>
+          <span>© {new Date().getFullYear()} Cortex AI · Engineered by Zero Paradox</span>
           <div className="flex flex-wrap gap-5">
             <Link to="/pricing" className="hover:text-foreground">Pricing</Link>
+            <Link to="/zero-paradox" className="hover:text-foreground">Zero Paradox</Link>
             <Link to="/privacy" className="hover:text-foreground">Privacy Policy</Link>
             <Link to="/terms" className="hover:text-foreground">Terms of Service</Link>
-            <a href="mailto:developerssphere@gmail.com" className="hover:text-foreground">Contact</a>
+            <a href="mailto:zeroparadoxbyme@gmail.com" className="hover:text-foreground">Contact</a>
           </div>
         </div>
       </footer>

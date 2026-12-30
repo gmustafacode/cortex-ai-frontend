@@ -18,6 +18,7 @@ import FacebookPrivacy from '@/pages/FacebookPrivacy'
 import PublicBio from '@/pages/PublicBio'
 import ClientReview from '@/pages/ClientReview'
 import Pricing from '@/pages/Pricing'
+import ZeroParadox from '@/pages/ZeroParadox'
 import Dashboard from '@/pages/dashboard/Dashboard'
 import Composer from '@/pages/dashboard/Composer'
 import Calendar from '@/pages/dashboard/Calendar'
@@ -32,6 +33,7 @@ import MediaLibrary from '@/pages/dashboard/MediaLibrary'
 import Campaigns from '@/pages/dashboard/Campaigns'
 import Inbox from '@/pages/dashboard/Inbox'
 import Billing from '@/pages/dashboard/Billing'
+import Usage from '@/pages/dashboard/Usage'
 import Team from '@/pages/dashboard/Team'
 import SuperAdmin from '@/pages/dashboard/SuperAdmin'
 import LinkInBio from '@/pages/dashboard/LinkInBio'
@@ -50,6 +52,7 @@ import CreateAdCampaign from '@/pages/dashboard/CreateAdCampaign'
 import MetaAdsHub from '@/pages/dashboard/MetaAdsHub'
 import GoogleAdsHub from '@/pages/dashboard/GoogleAdsHub'
 import TikTokAdsHub from '@/pages/dashboard/TikTokAdsHub'
+import LinkedInAdsHub from '@/pages/dashboard/LinkedInAdsHub'
 
 export default function App() {
   return (
@@ -75,6 +78,7 @@ export default function App() {
             <Route path="/forgot-password" element={<ForgotPassword />} />
             <Route path="/reset-password" element={<ResetPassword />} />
             <Route path="/pricing" element={<Pricing />} />
+            <Route path="/zero-paradox" element={<ZeroParadox />} />
             <Route path="/terms" element={<Terms />} />
             <Route path="/privacy" element={<Privacy />} />
             <Route path="/privary" element={<Navigate to="/privacy" replace />} />
@@ -109,6 +113,7 @@ export default function App() {
               <Route path="ads/meta" element={<MetaAdsHub />} />
               <Route path="ads/google" element={<GoogleAdsHub />} />
               <Route path="ads/tiktok" element={<TikTokAdsHub />} />
+              <Route path="ads/linkedin" element={<LinkedInAdsHub />} />
               <Route path="ads/campaigns" element={<AdCampaigns />} />
               <Route path="ads/campaigns/new" element={<CreateAdCampaign />} />
               <Route path="ads/ad-groups" element={<AdCampaigns />} />
@@ -123,6 +128,7 @@ export default function App() {
               <Route path="autopost" element={<Autopost />} />
               <Route path="developer" element={<Developer />} />
               <Route path="team" element={<Team />} />
+              <Route path="usage" element={<Usage />} />
               <Route path="billing" element={<Billing />} />
               <Route path="settings" element={<Settings />} />
               <Route path="admin" element={<Navigate to="/super-admin" replace />} />

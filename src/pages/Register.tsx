@@ -85,7 +85,9 @@ export default function Register() {
           </p>
           <p>
             By registering, you agree to our <Link to="/terms" className="underline">Terms of Service</Link> and{' '}
-            <Link to="/privacy" className="underline">Privacy Policy</Link>.
+            <Link to="/privacy" className="underline">Privacy Policy</Link> &middot;{' '}
+            <Link to="/pricing" className="underline">Pricing</Link> &middot;{' '}
+            <Link to="/zero-paradox" className="underline">Zero Paradox</Link>.
           </p>
         </div>
       </div>
@@ -96,11 +98,11 @@ export default function Register() {
           <h2 className="text-2xl font-bold tracking-tight">Built for agencies, creators, and teams.</h2>
           <ul className="space-y-3 text-sm text-muted-foreground">
             {[
-              'Direct OAuth integrations for YouTube, TikTok, Instagram, Facebook & LinkedIn',
-              '25+ additional publishing channels, communities & newsletter providers',
+              'Direct OAuth integrations for Facebook, Instagram, YouTube, TikTok & LinkedIn',
+              'One post = one credit across multiple connected destinations',
               'RSS blog autoposting, content sets, signatures & engagement plugs',
               'AES-256-GCM encrypted OAuth token vault & role-based workspace isolation',
-              'Outbound HMAC webhooks & x-api-key support for n8n and Make',
+              'Outbound HMAC webhooks & metered x-api-key public API endpoints',
             ].map((line) => (
               <li key={line} className="flex items-start gap-2.5">
                 <Check className="h-4 w-4 text-primary shrink-0 mt-0.5" />

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import api, { API_URL } from '@/lib/api'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -16,22 +16,20 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import {
-  Linkedin,
-  Twitter,
-  Facebook,
-  Instagram,
   Link2,
   Link2Off,
   Loader2,
-  CheckCircle,
-  Globe,
+  CheckCircle2,
   RefreshCw,
   AlertCircle,
   Mail,
   Layers,
   Plus,
+  ShieldAlert,
 } from 'lucide-react'
 import { toast } from 'sonner'
+import PlatformIcon from '@/components/PlatformIcon'
+import { cn } from '@/lib/utils'
 
 interface Account {
   _id: string
@@ -52,79 +50,68 @@ interface FacebookPage {
 
 const platformConfig: Record<string, {
   label: string
-  icon: React.ElementType
-  color: string
-  bgColor: string
+  iconColor: string
+  iconBg: string
+  connectedCard: string
+  accentBar: string
   ringColor: string
   description: string
 }> = {
-  linkedin: {
-    label: 'LinkedIn',
-    icon: Linkedin,
-    color: 'text-blue-600',
-    bgColor: 'bg-blue-50 border-blue-200',
-    ringColor: 'ring-blue-500',
-    description: 'Share professional content and grow your B2B network',
-  },
-  x: {
-    label: 'X (Twitter)',
-    icon: Twitter,
-    color: 'text-gray-900',
-    bgColor: 'bg-gray-50 border-gray-300',
-    ringColor: 'ring-gray-700',
-    description: 'Post threads and engage with your audience in real-time',
-  },
-  twitter: {
-    label: 'X (Twitter)',
-    icon: Twitter,
-    color: 'text-gray-900',
-    bgColor: 'bg-gray-50 border-gray-300',
-    ringColor: 'ring-gray-700',
-    description: 'Post threads and engage with your audience in real-time',
-  },
   facebook: {
     label: 'Facebook',
-    icon: Facebook,
-    color: 'text-blue-500',
-    bgColor: 'bg-blue-50 border-blue-100',
-    ringColor: 'ring-blue-400',
-    description: 'Reach your Facebook page followers and communities',
+    iconColor: 'text-[#1877F2] dark:text-blue-400',
+    iconBg: 'bg-blue-500/10 border-blue-500/20 dark:bg-blue-500/15 dark:border-blue-400/25',
+    connectedCard: 'border-blue-200 bg-gradient-to-br from-blue-50/80 via-card to-card dark:border-blue-500/40 dark:from-blue-950/35 dark:via-card dark:to-card',
+    accentBar: 'bg-[#1877F2] dark:bg-blue-400',
+    ringColor: 'ring-[#1877F2] dark:ring-blue-400',
+    description: 'Publish text, images, videos, Reels & links to your Facebook Pages',
   },
   instagram: {
     label: 'Instagram',
-    icon: Instagram,
-    color: 'text-pink-500',
-    bgColor: 'bg-pink-50 border-pink-100',
-    ringColor: 'ring-pink-500',
-    description: 'Share visual content with your Instagram audience',
+    iconColor: 'text-[#E1306C] dark:text-pink-400',
+    iconBg: 'bg-pink-500/10 border-pink-500/20 dark:bg-pink-500/15 dark:border-pink-400/25',
+    connectedCard: 'border-pink-200 bg-gradient-to-br from-pink-50/80 via-card to-card dark:border-pink-500/40 dark:from-pink-950/30 dark:via-card dark:to-card',
+    accentBar: 'bg-gradient-to-r from-amber-500 via-pink-500 to-purple-600',
+    ringColor: 'ring-[#E1306C] dark:ring-pink-400',
+    description: 'Share photos, videos, Reels & carousels with your Instagram audience',
   },
   youtube: {
     label: 'YouTube',
-    icon: Globe,
-    color: 'text-red-600',
-    bgColor: 'bg-red-50 border-red-200',
-    ringColor: 'ring-red-500',
-    description: 'Upload videos and Shorts to your YouTube channel',
+    iconColor: 'text-[#FF0000] dark:text-red-400',
+    iconBg: 'bg-red-500/10 border-red-500/20 dark:bg-red-500/15 dark:border-red-400/25',
+    connectedCard: 'border-red-200 bg-gradient-to-br from-red-50/75 via-card to-card dark:border-red-500/40 dark:from-red-950/30 dark:via-card dark:to-card',
+    accentBar: 'bg-[#FF0000] dark:bg-red-500',
+    ringColor: 'ring-[#FF0000] dark:ring-red-400',
+    description: 'Upload videos & Shorts with resumable uploads, thumbnails & SEO metadata',
   },
   tiktok: {
     label: 'TikTok',
-    icon: Globe,
-    color: 'text-slate-900',
-    bgColor: 'bg-slate-50 border-slate-200',
-    ringColor: 'ring-slate-700',
-    description: 'Publish short-form videos and photo posts via TikTok API',
+    iconColor: 'text-zinc-900 dark:text-zinc-100',
+    iconBg: 'bg-zinc-900/10 border-zinc-400/30 dark:bg-zinc-100/10 dark:border-zinc-500/30',
+    connectedCard: 'border-zinc-300 bg-gradient-to-br from-zinc-100/80 via-card to-card dark:border-zinc-500/40 dark:from-zinc-800/45 dark:via-card dark:to-card',
+    accentBar: 'bg-gradient-to-r from-cyan-400 via-zinc-900 to-rose-500 dark:from-cyan-400 dark:via-zinc-100 dark:to-rose-500',
+    ringColor: 'ring-zinc-700 dark:ring-zinc-300',
+    description: 'Publish short-form videos & photo posts with TikTok privacy controls',
   },
-  threads: {
-    label: 'Threads',
-    icon: Globe,
-    color: 'text-neutral-900',
-    bgColor: 'bg-neutral-50 border-neutral-200',
-    ringColor: 'ring-neutral-700',
-    description: 'Share text, image, and video conversations on Threads',
+  linkedin: {
+    label: 'LinkedIn',
+    iconColor: 'text-[#0A66C2] dark:text-sky-400',
+    iconBg: 'bg-sky-500/10 border-sky-500/20 dark:bg-sky-500/15 dark:border-sky-400/25',
+    connectedCard: 'border-sky-200 bg-gradient-to-br from-sky-50/80 via-card to-card dark:border-sky-500/40 dark:from-sky-950/35 dark:via-card dark:to-card',
+    accentBar: 'bg-[#0A66C2] dark:bg-sky-400',
+    ringColor: 'ring-[#0A66C2] dark:ring-sky-400',
+    description: 'Share professional posts, images, videos, PDF documents & articles',
   },
 }
 
-const ALL_PLATFORMS = ['linkedin', 'x', 'facebook', 'instagram', 'youtube', 'tiktok', 'threads']
+const ALL_PLATFORMS = ['facebook', 'instagram', 'youtube', 'tiktok', 'linkedin']
+
+interface AccountQuota {
+  used: number
+  limit: number | null
+  remaining: number | null
+  unlimited?: boolean
+}
 
 export default function Connect() {
   const [accounts, setAccounts] = useState<Account[]>([])
@@ -137,13 +124,9 @@ export default function Connect() {
   const [syncingFbPages, setSyncingFbPages] = useState(false)
   const [manualPageInput, setManualPageInput] = useState('')
   const [showManualInput, setShowManualInput] = useState(false)
-  const [extPlatforms, setExtPlatforms] = useState<any[]>([])
   const [platformCaps, setPlatformCaps] = useState<Record<string, any>>({})
-  const [credModalPlatform, setCredModalPlatform] = useState<any>(null)
-  const [credValues, setCredValues] = useState<Record<string, string>>({})
-  const [savingCreds, setSavingCreds] = useState(false)
+  const [accountQuota, setAccountQuota] = useState<AccountQuota | null>(null)
 
-  // ── Handle OAuth return params ────────────────────────────────────────
   useEffect(() => {
     const connected = searchParams.get('connected')
     const name = searchParams.get('name')
@@ -155,9 +138,7 @@ export default function Connect() {
         description: name ? `Account: ${name}` : 'Your account has been linked.',
         duration: 5000,
       })
-      // Remove params from URL without page reload
       setSearchParams({})
-      // Refresh accounts
       fetchAccounts()
     }
 
@@ -174,13 +155,15 @@ export default function Connect() {
     setLoading(true)
     api.get('/social/capabilities')
       .then((res) => {
-        const list = res.data?.platforms || []
+        const list = res.data?.corePlatforms || res.data?.platforms || []
         const capObj: Record<string, any> = {}
         for (const item of list) {
           capObj[item.platform] = item
         }
         setPlatformCaps(capObj)
-        setExtPlatforms(list.filter((p: any) => p.category !== 'core'))
+        if (res.data?.accountQuota) {
+          setAccountQuota(res.data.accountQuota)
+        }
       })
       .catch(() => { })
     api.get('/social/accounts')
@@ -227,7 +210,6 @@ export default function Connect() {
 
   useEffect(() => { fetchAccounts() }, [])
 
-  // Build connect URL — pass JWT as ?token= so backend can store against logged-in user
   const connect = (platform: string) => {
     const token = localStorage.getItem('token') || ''
     const connectUrl = `${API_URL}/social/${platform}/connect?token=${encodeURIComponent(token)}`
@@ -248,108 +230,236 @@ export default function Connect() {
     }
   }
 
-  const connectedPlatforms = new Set(accounts.map((a) => a.platform))
   const confirmAccount = accounts.find((a) => a._id === confirmId)
 
   return (
-    <div className="p-6 space-y-6 max-w-5xl mx-auto">
-      <div className="flex items-center justify-between">
+    <div className="p-6 space-y-6 max-w-6xl mx-auto">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold">Connect Platforms</h1>
-          <p className="text-muted-foreground">Link your social media accounts to start publishing</p>
+          <h1 className="text-2xl font-bold tracking-tight text-foreground">Connect Platforms</h1>
+          <p className="text-sm text-muted-foreground">Link your social media accounts securely with encrypted OAuth tokens</p>
         </div>
-        <Button variant="outline" size="sm" onClick={fetchAccounts} disabled={loading}>
-          <RefreshCw className={`h-4 w-4 mr-2 ${loading ? 'animate-spin' : ''}`} />
+        <Button variant="outline" size="sm" onClick={fetchAccounts} disabled={loading} className="gap-1.5">
+          <RefreshCw className={cn('h-4 w-4', loading && 'animate-spin')} />
           Refresh
         </Button>
       </div>
 
-      {/* Platform grid */}
+      {/* Summary bar */}
+      {!loading && (
+        <div
+          className={cn(
+            'rounded-xl border p-4 flex flex-wrap items-center justify-between gap-3 transition-colors',
+            accounts.length > 0
+              ? 'bg-emerald-50/80 border-emerald-200 dark:bg-emerald-500/10 dark:border-emerald-500/30'
+              : 'bg-amber-50/80 border-amber-200 dark:bg-amber-500/10 dark:border-amber-500/30'
+          )}
+        >
+          <div className="flex items-center gap-3">
+            {accounts.length > 0 ? (
+              <CheckCircle2 className="h-5 w-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+            ) : (
+              <AlertCircle className="h-5 w-5 text-amber-600 dark:text-amber-400 shrink-0" />
+            )}
+            <div>
+              <p
+                className={cn(
+                  'font-semibold text-sm',
+                  accounts.length > 0
+                    ? 'text-emerald-900 dark:text-emerald-200'
+                    : 'text-amber-900 dark:text-amber-200'
+                )}
+              >
+                {accounts.length > 0
+                  ? `${accounts.length} platform${accounts.length > 1 ? 's' : ''} connected`
+                  : 'No platforms connected yet'}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                {accounts.length > 0
+                  ? `Active channels: ${accounts.map((a) => platformConfig[a.platform]?.label || a.platform).join(', ')}`
+                  : 'Connect at least one social account to start composing and scheduling posts.'}
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge
+              variant="outline"
+              className={cn(
+                'text-xs font-medium',
+                accounts.length > 0
+                  ? 'border-emerald-300 bg-emerald-100/70 text-emerald-800 dark:border-emerald-500/40 dark:bg-emerald-500/15 dark:text-emerald-300'
+                  : 'border-amber-300 bg-amber-100/70 text-amber-800 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-300'
+              )}
+            >
+              {accountQuota
+                ? accountQuota.unlimited || accountQuota.limit === null
+                  ? `${accounts.length} accounts connected (Custom plan)`
+                  : `${accountQuota.used} / ${accountQuota.limit} connected accounts`
+                : `${accounts.length} connected across ${ALL_PLATFORMS.length} platforms`}
+            </Badge>
+            {accountQuota && !accountQuota.unlimited && accountQuota.remaining !== null && accountQuota.remaining <= 0 && (
+              <Link to="/dashboard/billing">
+                <Button size="sm" variant="default" className="h-7 text-xs">
+                  Upgrade Plan for More Accounts
+                </Button>
+              </Link>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Account Quota Info */}
+      {!loading && accountQuota && !accountQuota.unlimited && accountQuota.limit && (
+        <div className="rounded-xl border border-border bg-card p-3.5 flex flex-wrap items-center justify-between gap-3">
+          <div className="space-y-1 flex-1 min-w-[220px]">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-medium text-foreground">Workspace Connected Account Capacity</span>
+              <span className="text-muted-foreground font-mono">
+                {accountQuota.used} / {accountQuota.limit} used ({Math.max(0, accountQuota.remaining ?? 0)} remaining)
+              </span>
+            </div>
+            <div className="h-2 rounded-full bg-muted overflow-hidden">
+              <div
+                className={cn(
+                  'h-full transition-all',
+                  accountQuota.used >= accountQuota.limit ? 'bg-destructive' : 'bg-primary'
+                )}
+                style={{ width: `${Math.min(100, Math.round((accountQuota.used / Math.max(1, accountQuota.limit)) * 100))}%` }}
+              />
+            </div>
+          </div>
+          <p className="text-[11px] text-muted-foreground max-w-md">
+            You can connect multiple profiles or channels on any of the 5 supported platforms (Facebook, Instagram, YouTube, TikTok, LinkedIn) up to your subscription seat limit.
+          </p>
+        </div>
+      )}
+
+      {/* Core Platform Grid */}
       {loading ? (
-        <div className="grid gap-4 sm:grid-cols-2">
-          {[1, 2, 3, 4].map((i) => <Skeleton key={i} className="h-44" />)}
+        <div className="grid gap-4 md:grid-cols-2">
+          {[1, 2, 3, 4, 5].map((i) => <Skeleton key={i} className="h-48 rounded-xl" />)}
         </div>
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid gap-4 md:grid-cols-2">
           {ALL_PLATFORMS.map((platform) => {
             const cfg = platformConfig[platform]
             if (!cfg) return null
-            const Icon = cfg.icon
-            const account = accounts.find((a) => a.platform === platform)
-            const connected = connectedPlatforms.has(platform)
+            const platformAccounts = accounts.filter((a) => a.platform === platform)
+            const account = platformAccounts[0]
+            const connected = platformAccounts.length > 0
+            const quotaExhausted = Boolean(
+              accountQuota && !accountQuota.unlimited && accountQuota.remaining !== null && accountQuota.remaining <= 0
+            )
+            const cap = platformCaps[platform]
+            const blockedByAdmin = Boolean(
+              cap && (!cap.isEnabled || cap.operationalStatus === 'MAINTENANCE' || cap.allowNewConnections === false)
+            )
+            const capabilityBadges: string[] = []
+            if (cap?.capabilities?.image) capabilityBadges.push('Images')
+            if (cap?.capabilities?.video) capabilityBadges.push('Videos')
+            if (cap?.capabilities?.shorts) capabilityBadges.push('Shorts/Reels')
+            if (cap?.capabilities?.carousel) capabilityBadges.push('Carousel')
 
             return (
               <Card
                 key={platform}
-                className={`border-2 transition-all duration-200 ${connected
-                    ? `${cfg.bgColor} shadow-sm`
-                    : 'hover:shadow-md hover:border-muted-foreground/30'
-                  }`}
+                className={cn(
+                  'relative overflow-hidden border transition-all duration-200',
+                  connected
+                    ? `${cfg.connectedCard} shadow-sm`
+                    : 'bg-card border-border hover:shadow-md hover:border-primary/35 dark:hover:border-primary/45'
+                )}
               >
+                {connected && <div className={cn('h-1 w-full', cfg.accentBar)} />}
                 <CardHeader className="pb-3">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
                       {connected && account?.picture ? (
-                        <div className={`relative ring-2 ${cfg.ringColor} ring-offset-1 rounded-full`}>
-                          <Avatar className="h-10 w-10">
+                        <div className={cn('relative ring-2 ring-offset-2 ring-offset-card rounded-full shrink-0', cfg.ringColor)}>
+                          <Avatar className="h-11 w-11">
                             <AvatarImage src={account.picture} alt={account.platformUsername} />
-                            <AvatarFallback>
-                              <Icon className={`h-5 w-5 ${cfg.color}`} />
+                            <AvatarFallback className={cn('border', cfg.iconBg)}>
+                              <PlatformIcon platform={platform} className={cn('h-5 w-5', cfg.iconColor)} />
                             </AvatarFallback>
                           </Avatar>
-                          <div className="absolute -bottom-1 -right-1 h-4 w-4 bg-green-500 rounded-full border-2 border-white flex items-center justify-center">
-                            <CheckCircle className="h-2.5 w-2.5 text-white" />
+                          <div className="absolute -bottom-0.5 -right-0.5 h-4 w-4 bg-emerald-500 rounded-full border-2 border-card flex items-center justify-center">
+                            <CheckCircle2 className="h-2.5 w-2.5 text-white" />
                           </div>
                         </div>
                       ) : (
-                        <div className={`p-2.5 rounded-xl ${connected ? 'bg-white shadow-sm' : 'bg-muted'}`}>
-                          <Icon className={`h-5 w-5 ${connected ? cfg.color : 'text-muted-foreground'}`} />
+                        <div className={cn('p-2.5 rounded-xl border shrink-0 transition-colors', cfg.iconBg)}>
+                          <PlatformIcon platform={platform} className={cn('h-5 w-5', cfg.iconColor)} />
                         </div>
                       )}
-                      <div>
-                        <CardTitle className="text-base">{cfg.label}</CardTitle>
-                        {connected && account && (
-                          <p className="text-xs text-muted-foreground font-medium">
+                      <div className="min-w-0">
+                        <CardTitle className="text-base text-foreground truncate">{cfg.label}</CardTitle>
+                        {connected && account ? (
+                          <p className="text-xs text-muted-foreground font-medium truncate">
                             {account.name || account.platformUsername}
+                          </p>
+                        ) : (
+                          <p className="text-[11px] text-muted-foreground/80">
+                            {cap?.configured === false ? 'OAuth keys missing in server .env' : 'Ready to connect via OAuth'}
                           </p>
                         )}
                       </div>
                     </div>
                     {connected ? (
-                      <Badge className="gap-1 bg-green-100 text-green-700 border-green-200 hover:bg-green-100">
-                        <CheckCircle className="h-3 w-3" />
+                      <Badge className="gap-1 shrink-0 bg-emerald-500/15 text-emerald-700 border border-emerald-500/30 hover:bg-emerald-500/20 dark:bg-emerald-500/20 dark:text-emerald-300 dark:border-emerald-400/30">
+                        <CheckCircle2 className="h-3 w-3" />
                         Connected
                       </Badge>
+                    ) : blockedByAdmin ? (
+                      <Badge className="gap-1 shrink-0 bg-amber-500/15 text-amber-800 border border-amber-500/30 dark:bg-amber-500/20 dark:text-amber-300 dark:border-amber-400/30">
+                        <ShieldAlert className="h-3 w-3" />
+                        Paused
+                      </Badge>
                     ) : (
-                      <Badge variant="outline" className="text-muted-foreground">
+                      <Badge variant="outline" className="shrink-0 text-muted-foreground border-border bg-muted/40">
                         Not connected
                       </Badge>
                     )}
                   </div>
                 </CardHeader>
+
                 <CardContent className="space-y-3">
-                  <CardDescription className="text-xs">{cfg.description}</CardDescription>
+                  <CardDescription className="text-xs leading-relaxed text-muted-foreground">
+                    {cfg.description}
+                  </CardDescription>
+
+                  {capabilityBadges.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {capabilityBadges.map((label) => (
+                        <span
+                          key={label}
+                          className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-muted/70 text-muted-foreground border border-border/70"
+                        >
+                          {label}
+                        </span>
+                      ))}
+                    </div>
+                  )}
 
                   {connected && account?.email && (
-                    <p className="text-xs text-muted-foreground bg-white/60 rounded px-2 py-1 flex items-center gap-1.5">
-                      <Mail className="h-3 w-3" />
-                      {account.email}
+                    <p className="text-xs text-muted-foreground bg-muted/60 border border-border/60 rounded-md px-2.5 py-1.5 flex items-center gap-1.5 truncate">
+                      <Mail className="h-3.5 w-3.5 shrink-0" />
+                      <span className="truncate">{account.email}</span>
                     </p>
                   )}
 
                   {/* Facebook Connected Pages Section */}
                   {connected && platform === 'facebook' && (
-                    <div className="pt-1 pb-1 space-y-2 border-t border-blue-200/60">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-semibold text-blue-950 flex items-center gap-1.5">
-                          <Layers className="h-3.5 w-3.5 text-blue-600" />
+                    <div className="pt-2 space-y-2 border-t border-blue-200/70 dark:border-blue-500/30">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-blue-900 dark:text-blue-200 flex items-center gap-1.5">
+                          <Layers className="h-3.5 w-3.5 text-[#1877F2] dark:text-blue-400" />
                           Pages ({facebookPages.length})
                         </span>
                         <div className="flex items-center gap-1">
                           <Button
                             variant="ghost"
                             size="sm"
-                            className="h-6 text-[11px] px-1.5 text-blue-600 hover:text-blue-700 hover:bg-blue-100/50"
+                            className="h-6 text-[11px] px-1.5 text-blue-700 hover:text-blue-800 hover:bg-blue-500/10 dark:text-blue-300 dark:hover:text-blue-200 dark:hover:bg-blue-500/20"
                             onClick={() => setShowManualInput(!showManualInput)}
                           >
                             <Plus className="h-3 w-3 mr-0.5" />
@@ -358,11 +468,11 @@ export default function Connect() {
                           <Button
                             variant="ghost"
                             size="sm"
-                            className="h-6 text-[11px] px-2 text-blue-600 hover:text-blue-700 hover:bg-blue-100/50"
+                            className="h-6 text-[11px] px-2 text-blue-700 hover:text-blue-800 hover:bg-blue-500/10 dark:text-blue-300 dark:hover:text-blue-200 dark:hover:bg-blue-500/20"
                             onClick={() => syncPages()}
                             disabled={syncingFbPages}
                           >
-                            <RefreshCw className={`h-2.5 w-2.5 mr-1 ${syncingFbPages ? 'animate-spin' : ''}`} />
+                            <RefreshCw className={cn('h-2.5 w-2.5 mr-1', syncingFbPages && 'animate-spin')} />
                             Sync Pages
                           </Button>
                         </div>
@@ -371,15 +481,15 @@ export default function Connect() {
                       {showManualInput && (
                         <div className="flex gap-1.5 items-center pt-0.5">
                           <Input
-                            placeholder="Enter Page ID or link (e.g. 1341429722380752)..."
+                            placeholder="Enter Page ID or link..."
                             value={manualPageInput}
                             onChange={(e) => setManualPageInput(e.target.value)}
                             onKeyDown={(e) => { if (e.key === 'Enter') syncPages(manualPageInput) }}
-                            className="h-7 text-xs bg-white"
+                            className="h-8 text-xs bg-background border-border"
                           />
                           <Button
                             size="sm"
-                            className="h-7 text-xs px-2.5 bg-blue-600 hover:bg-blue-700 text-white shrink-0"
+                            className="h-8 text-xs px-2.5 bg-[#1877F2] hover:bg-blue-700 text-white shrink-0"
                             disabled={syncingFbPages || !manualPageInput.trim()}
                             onClick={() => syncPages(manualPageInput)}
                           >
@@ -391,29 +501,39 @@ export default function Connect() {
                       {facebookPages.length > 0 ? (
                         <div className="space-y-1.5">
                           {facebookPages.map((pg) => (
-                            <div key={pg.id} className="text-xs bg-white border border-blue-100 rounded-md p-2 flex items-center justify-between shadow-xs">
-                              <div className="min-w-0 pr-2">
-                                <p className="font-semibold text-slate-900 truncate">{pg.name}</p>
-                                <p className="text-[10px] text-muted-foreground truncate">ID: {pg.id} {pg.category ? `• ${pg.category}` : ''}</p>
+                            <div
+                              key={pg.id}
+                              className="text-xs bg-background/90 border border-blue-200/80 dark:border-blue-500/30 rounded-lg p-2.5 flex items-center justify-between gap-2"
+                            >
+                              <div className="min-w-0">
+                                <p className="font-semibold text-foreground truncate">{pg.name}</p>
+                                <p className="text-[10px] text-muted-foreground truncate">
+                                  ID: {pg.id} {pg.category ? `• ${pg.category}` : ''}
+                                </p>
                               </div>
-                              <Badge variant="secondary" className="text-[10px] py-0 px-1.5 bg-green-100 text-green-700 border-green-200 shrink-0">
+                              <Badge
+                                variant="secondary"
+                                className="text-[10px] py-0 px-2 bg-emerald-500/15 text-emerald-700 border border-emerald-500/30 dark:text-emerald-300 shrink-0"
+                              >
                                 Active Page
                               </Badge>
                             </div>
                           ))}
                         </div>
                       ) : (
-                        <div className="text-[11px] text-muted-foreground bg-white/80 border border-blue-100 rounded p-2 space-y-1.5">
+                        <div className="text-[11px] text-muted-foreground bg-background/80 border border-blue-200/80 dark:border-blue-500/30 rounded-lg p-2.5 space-y-2">
                           <p>No Facebook Pages found for this profile.</p>
-                          <p className="text-[10px] text-muted-foreground/80">Meta requires a Facebook Page to publish content. If managed in Business Suite, click "Add by ID" above.</p>
+                          <p className="text-[10px] text-muted-foreground/85">
+                            Meta requires a Facebook Page to publish. If managed in Business Suite, click &ldquo;Add by ID&rdquo; above.
+                          </p>
                           <Button
                             variant="outline"
                             size="sm"
-                            className="h-6 text-[11px] w-full border-blue-200 text-blue-600"
+                            className="h-7 text-[11px] w-full border-blue-300 text-blue-700 hover:bg-blue-500/10 dark:border-blue-500/40 dark:text-blue-300"
                             onClick={() => syncPages()}
                             disabled={syncingFbPages}
                           >
-                            <RefreshCw className={`h-2.5 w-2.5 mr-1 ${syncingFbPages ? 'animate-spin' : ''}`} />
+                            <RefreshCw className={cn('h-3 w-3 mr-1', syncingFbPages && 'animate-spin')} />
                             Check for New Pages
                           </Button>
                         </div>
@@ -421,60 +541,85 @@ export default function Connect() {
                     </div>
                   )}
 
-                  {(() => {
-                    const cap = platformCaps[platform]
-                    const blockedByAdmin = cap && (!cap.isEnabled || cap.operationalStatus === 'MAINTENANCE' || cap.allowNewConnections === false)
-                    return blockedByAdmin ? (
-                      <div className="rounded-md bg-amber-50 border border-amber-200 px-2.5 py-2 text-[11px] text-amber-800 space-y-1">
-                        <p className="font-semibold">
-                          {cap.isEnabled === false ? 'Platform Deactivated' : cap.operationalStatus === 'MAINTENANCE' ? 'Maintenance Mode' : 'New Connections Paused'}
-                        </p>
-                        <p>{cap.maintenanceMessage || 'Temporarily disabled by administrator. Existing accounts remain preserved.'}</p>
-                      </div>
-                    ) : null
-                  })()}
+                  {blockedByAdmin && (
+                    <div className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-[11px] text-amber-900 dark:bg-amber-500/10 dark:border-amber-500/30 dark:text-amber-200 space-y-0.5">
+                      <p className="font-semibold">
+                        {cap.isEnabled === false
+                          ? 'Platform Deactivated'
+                          : cap.operationalStatus === 'MAINTENANCE'
+                            ? 'Maintenance Mode'
+                            : 'New Connections Paused'}
+                      </p>
+                      <p className="opacity-90">
+                        {cap.maintenanceMessage || 'Temporarily disabled by administrator. Existing accounts remain preserved.'}
+                      </p>
+                    </div>
+                  )}
 
                   {connected ? (
-                    <div className="flex gap-2">
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="flex-1 text-muted-foreground hover:text-foreground"
-                        onClick={() => connect(platform)}
-                      >
-                        <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
-                        Reconnect
-                      </Button>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="flex-1 text-destructive hover:text-destructive border-destructive/30 hover:bg-destructive/5"
-                        onClick={() => setConfirmId(account!._id)}
-                        disabled={disconnecting === account?._id}
-                      >
-                        {disconnecting === account?._id
-                          ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
-                          : <Link2Off className="mr-1.5 h-3.5 w-3.5" />
-                        }
-                        Disconnect
-                      </Button>
+                    <div className="space-y-2 pt-1">
+                      {platformAccounts.length > 1 && (
+                        <div className="space-y-1.5 border-t border-border/60 pt-2">
+                          <p className="text-[11px] font-medium text-muted-foreground">
+                            Connected Accounts ({platformAccounts.length})
+                          </p>
+                          {platformAccounts.map((acc) => (
+                            <div key={acc._id} className="flex items-center justify-between gap-2 text-xs rounded-md bg-muted/40 px-2.5 py-1.5 border border-border/60">
+                              <span className="truncate font-medium text-foreground">{acc.name || acc.platformUsername}</span>
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className="h-6 px-2 text-[11px] text-destructive hover:text-destructive hover:bg-destructive/10"
+                                onClick={() => setConfirmId(acc._id)}
+                                disabled={disconnecting === acc._id}
+                              >
+                                Disconnect
+                              </Button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                      <div className="flex gap-2">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="flex-1 text-foreground border-border hover:bg-muted"
+                          onClick={() => connect(platform)}
+                          disabled={blockedByAdmin}
+                          title={quotaExhausted ? 'You can reconnect existing accounts or upgrade to add new accounts' : undefined}
+                        >
+                          <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
+                          {quotaExhausted ? 'Reconnect Account' : 'Reconnect / Add'}
+                        </Button>
+                        {platformAccounts.length === 1 && (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="flex-1 text-destructive hover:text-destructive border-destructive/35 hover:bg-destructive/10 dark:border-destructive/45"
+                            onClick={() => setConfirmId(account!._id)}
+                            disabled={disconnecting === account?._id}
+                          >
+                            {disconnecting === account?._id
+                              ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                              : <Link2Off className="mr-1.5 h-3.5 w-3.5" />}
+                            Disconnect
+                          </Button>
+                        )}
+                      </div>
                     </div>
                   ) : (
                     <Button
                       size="sm"
-                      className="w-full"
-                      disabled={Boolean(
-                        platformCaps[platform] &&
-                          (!platformCaps[platform].isEnabled ||
-                            platformCaps[platform].operationalStatus === 'MAINTENANCE' ||
-                            platformCaps[platform].allowNewConnections === false)
-                      )}
+                      className="w-full mt-1"
+                      disabled={blockedByAdmin || quotaExhausted}
                       onClick={() => connect(platform)}
                     >
                       <Link2 className="mr-2 h-4 w-4" />
-                      {platformCaps[platform]?.allowNewConnections === false || platformCaps[platform]?.isEnabled === false || platformCaps[platform]?.operationalStatus === 'MAINTENANCE'
+                      {blockedByAdmin
                         ? `${cfg.label} Temporarily Paused`
-                        : `Connect ${cfg.label}`}
+                        : quotaExhausted
+                          ? 'Connected Account Limit Reached — Upgrade Plan'
+                          : `Connect ${cfg.label}`}
                     </Button>
                   )}
                 </CardContent>
@@ -483,157 +628,6 @@ export default function Connect() {
           })}
         </div>
       )}
-
-      {/* Summary bar — how many connected */}
-      {!loading && (
-        <div className={`rounded-xl border p-4 flex items-center gap-3 ${accounts.length > 0
-            ? 'bg-green-50 border-green-200'
-            : 'bg-amber-50 border-amber-200'
-          }`}>
-          {accounts.length > 0 ? (
-            <CheckCircle className="h-5 w-5 text-green-600 shrink-0" />
-          ) : (
-            <AlertCircle className="h-5 w-5 text-amber-600 shrink-0" />
-          )}
-          <div>
-            <p className={`font-medium text-sm ${accounts.length > 0 ? 'text-green-800' : 'text-amber-800'}`}>
-              {accounts.length > 0
-                ? `${accounts.length} platform${accounts.length > 1 ? 's' : ''} connected`
-                : 'No platforms connected yet'}
-            </p>
-            <p className="text-xs text-muted-foreground">
-              {accounts.length > 0
-                ? `Connected: ${accounts.map(a => platformConfig[a.platform]?.label || a.platform).join(', ')}`
-                : 'Connect at least one platform to start publishing content.'}
-            </p>
-          </div>
-        </div>
-      )}
-
-      {/* Extended Postiz-Catalog Platforms (25+ integrations) */}
-      {extPlatforms.length > 0 && (
-        <div className="space-y-3 pt-2">
-          <div>
-            <h2 className="text-lg font-semibold">Additional Integrations ({extPlatforms.length} Platforms)</h2>
-            <p className="text-xs text-muted-foreground">
-              Connect community, decentralized, publishing, messaging, and newsletter channels.
-            </p>
-          </div>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {extPlatforms.map((ep) => {
-              const connectedAcc = accounts.find((a) => a.platform === ep.platform)
-              return (
-                <Card key={ep.platform} className={connectedAcc ? 'border-emerald-200 bg-emerald-50/20' : ''}>
-                  <CardContent className="p-4 space-y-2.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <div>
-                        <p className="font-semibold text-sm">{ep.label}</p>
-                        <p className="text-[11px] text-muted-foreground capitalize">{ep.category} · {ep.authType.replace('_', ' ')}</p>
-                      </div>
-                      {connectedAcc ? (
-                        <Badge className="bg-emerald-600 text-[10px]">Connected</Badge>
-                      ) : ep.configured ? (
-                        <Badge variant="outline" className="text-[10px]">Ready</Badge>
-                      ) : (
-                        <Badge variant="secondary" className="text-[10px]">Awaiting Keys</Badge>
-                      )}
-                    </div>
-                    {ep.approvalNote && (
-                      <p className="text-[11px] text-amber-700">{ep.approvalNote}</p>
-                    )}
-                    {connectedAcc ? (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="w-full h-8 text-xs text-destructive"
-                        onClick={() => setConfirmId(connectedAcc._id)}
-                      >
-                        Disconnect ({connectedAcc.name || connectedAcc.platformUsername})
-                      </Button>
-                    ) : ep.isEnabled === false || ep.operationalStatus === 'MAINTENANCE' || ep.allowNewConnections === false ? (
-                      <Button size="sm" variant="outline" className="w-full h-8 text-xs" disabled>
-                        {ep.isEnabled === false ? 'Deactivated by Admin' : ep.operationalStatus === 'MAINTENANCE' ? 'In Maintenance' : 'Connections Paused'}
-                      </Button>
-                    ) : ep.authType === 'oauth2' ? (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="w-full h-8 text-xs"
-                        disabled={!ep.configured}
-                        onClick={() => {
-                          const token = localStorage.getItem('token') || ''
-                          window.location.href = `${API_URL}/social/ext/${ep.platform}/connect?token=${encodeURIComponent(token)}`
-                        }}
-                      >
-                        {ep.configured ? `Connect ${ep.label} (OAuth)` : `Set ${ep.envVars?.join(', ') || 'API Keys'} in .env`}
-                      </Button>
-                    ) : (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="w-full h-8 text-xs"
-                        onClick={() => {
-                          setCredValues({})
-                          setCredModalPlatform(ep)
-                        }}
-                      >
-                        Connect {ep.label}
-                      </Button>
-                    )}
-                  </CardContent>
-                </Card>
-              )
-            })}
-          </div>
-        </div>
-      )}
-
-      {/* Credential Connection Dialog for API Key / App Password / Bot Token / Webhook */}
-      <Dialog open={Boolean(credModalPlatform)} onOpenChange={(o) => !o && setCredModalPlatform(null)}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Connect {credModalPlatform?.label}</DialogTitle>
-            <DialogDescription>
-              Enter your {credModalPlatform?.label} credentials. Tokens are encrypted with AES-256-GCM before storage.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-3 py-2">
-            {(credModalPlatform?.credentialFields || ['apiKey']).map((field: string) => (
-              <div key={field} className="space-y-1">
-                <label className="text-xs font-medium capitalize">{field}</label>
-                <Input
-                  type={/password|secret|token|key/i.test(field) ? 'password' : 'text'}
-                  value={credValues[field] || ''}
-                  onChange={(e) => setCredValues((prev) => ({ ...prev, [field]: e.target.value }))}
-                  placeholder={`Enter ${field}`}
-                />
-              </div>
-            ))}
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setCredModalPlatform(null)}>Cancel</Button>
-            <Button
-              disabled={savingCreds}
-              onClick={async () => {
-                if (!credModalPlatform) return
-                setSavingCreds(true)
-                try {
-                  await api.post(`/social/ext/${credModalPlatform.platform}/connect-credentials`, credValues)
-                  toast.success(`${credModalPlatform.label} connected!`)
-                  setCredModalPlatform(null)
-                  fetchAccounts()
-                } catch (err: any) {
-                  toast.error(err?.response?.data?.message || 'Failed to connect')
-                } finally {
-                  setSavingCreds(false)
-                }
-              }}
-            >
-              {savingCreds ? 'Connecting...' : 'Save & Connect'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
 
       {/* Confirm disconnect dialog */}
       <Dialog open={!!confirmId} onOpenChange={() => setConfirmId(null)}>

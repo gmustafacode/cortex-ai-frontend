@@ -1,10 +1,19 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '@/lib/auth'
 import { useTheme } from '@/components/ThemeProvider'
 import api from '@/lib/api'
+import {
+  detectBrowserTimeZone,
+  formatInTimeZone,
+  formatTimeZoneOptionLabel,
+  getSupportedTimeZones,
+  getUtcOffsetLabel,
+  isValidTimeZone,
+  setStoredPreferredTimeZone,
+} from '@/lib/timezone'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { Button } from '@/components/ui/button'
+import { Button as UIButton } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
@@ -12,12 +21,13 @@ import { Separator } from '@/components/ui/separator'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { Loader2, Save, AlertTriangle, Copy, Check, Sun, Moon } from 'lucide-react'
+import { Loader2, Save, AlertTriangle, Copy, Check, Sun, Moon, Globe, LocateFixed } from 'lucide-react'
 import { toast } from 'sonner'
 
 interface Prefs {
   schedulingEnabled: boolean
   timezone: string
+  timezoneConfigured?: boolean
   shortlinkPreference: string
   autoLinkPreview: boolean
   sendSuccessEmails: boolean
@@ -31,10 +41,20 @@ export default function Settings() {
   const { theme, setTheme } = useTheme()
   const navigate = useNavigate()
 
+  const detectedTz = useMemo(() => detectBrowserTimeZone(), [])
+  const timeZones = useMemo(() => {
+    const all = getSupportedTimeZones()
+    const pinned = ['UTC', 'Asia/Karachi', 'Asia/Dubai', 'Asia/Kolkata', 'Europe/London', 'Europe/Berlin', 'America/New_York', 'America/Chicago', 'America/Los_Angeles', 'Australia/Sydney']
+    const set = new Set([...pinned.filter((z) => isValidTimeZone(z)), detectedTz, ...all])
+    return Array.from(set)
+  }, [detectedTz])
+
   const [name, setName] = useState(user?.name || '')
+  const [tzFilter, setTzFilter] = useState('')
+  const [clockNow, setClockNow] = useState(() => new Date())
   const [prefs, setPrefs] = useState<Prefs>({
     schedulingEnabled: true,
-    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+    timezone: detectedTz,
     shortlinkPreference: 'ASK',
     autoLinkPreview: true,
     sendSuccessEmails: true,
@@ -44,26 +64,63 @@ export default function Settings() {
   const [saving, setSaving] = useState(false)
   const [copied, setCopied] = useState(false)
 
-  // Account self-deletion dialog
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [deletePassword, setDeletePassword] = useState('')
   const [deleting, setDeleting] = useState(false)
 
   useEffect(() => {
-    api.get('/preferences')
-      .then((res) => setPrefs((p) => ({ ...p, ...res.data })))
-      .catch(() => toast.error('Failed to load workspace settings'))
-      .finally(() => setLoading(false))
+    const timer = setInterval(() => setClockNow(new Date()), 30_000)
+    return () => clearInterval(timer)
   }, [])
 
+  useEffect(() => {
+    api.get('/preferences')
+      .then((res) => {
+        const data = res.data || {}
+        const serverTz = isValidTimeZone(data.timezone) ? data.timezone : null
+        const resolvedTz = data.timezoneConfigured && serverTz ? serverTz : detectedTz
+        setPrefs((p) => ({
+          ...p,
+          ...data,
+          timezone: resolvedTz,
+        }))
+        if (resolvedTz) setStoredPreferredTimeZone(resolvedTz)
+      })
+      .catch(() => toast.error('Failed to load workspace settings'))
+      .finally(() => setLoading(false))
+  }, [detectedTz])
+
+  const filteredTimeZones = useMemo(() => {
+    const q = tzFilter.trim().toLowerCase()
+    if (!q) return timeZones.slice(0, 120)
+    return timeZones.filter((tz) => tz.toLowerCase().includes(q)).slice(0, 120)
+  }, [timeZones, tzFilter])
+
   const save = async () => {
+    if (!isValidTimeZone(prefs.timezone)) {
+      toast.error('Please select a valid IANA timezone (e.g., Asia/Karachi).')
+      return
+    }
     setSaving(true)
     try {
+      const payload = {
+        schedulingEnabled: prefs.schedulingEnabled,
+        timezone: prefs.timezone,
+        timezoneConfigured: true,
+        shortlinkPreference: prefs.shortlinkPreference,
+        autoLinkPreview: prefs.autoLinkPreview,
+        sendSuccessEmails: prefs.sendSuccessEmails,
+        sendFailureEmails: prefs.sendFailureEmails,
+        webhookUrl: prefs.webhookUrl || '',
+      }
       await Promise.all([
-        api.put('/preferences', prefs),
-        name.trim() && name.trim() !== user?.name ? api.patch('/user/profile', { name: name.trim(), timezone: prefs.timezone }) : Promise.resolve(),
+        api.put('/preferences', payload),
+        name.trim() && name.trim() !== user?.name
+          ? api.patch('/user/profile', { name: name.trim(), timezone: prefs.timezone })
+          : Promise.resolve(),
       ])
-      toast.success('Settings saved')
+      setStoredPreferredTimeZone(prefs.timezone)
+      toast.success(`Settings saved (Timezone: ${prefs.timezone})`)
     } catch (err: any) {
       toast.error(err?.response?.data?.message || 'Failed to save settings')
     } finally {
@@ -132,12 +189,12 @@ export default function Settings() {
                   <p className="text-xs text-muted-foreground">Switch between Obsidian Dark and Crisp Light workspace themes.</p>
                 </div>
                 <div className="flex rounded-md border p-0.5 gap-1">
-                  <Button type="button" size="sm" variant={theme === 'dark' ? 'default' : 'ghost'} className="h-7 text-xs gap-1.5" onClick={() => setTheme('dark')}>
+                  <UIButton type="button" size="sm" variant={theme === 'dark' ? 'default' : 'ghost'} className="h-7 text-xs gap-1.5" onClick={() => setTheme('dark')}>
                     <Moon className="h-3.5 w-3.5" /> Dark
-                  </Button>
-                  <Button type="button" size="sm" variant={theme === 'light' ? 'default' : 'ghost'} className="h-7 text-xs gap-1.5" onClick={() => setTheme('light')}>
+                  </UIButton>
+                  <UIButton type="button" size="sm" variant={theme === 'light' ? 'default' : 'ghost'} className="h-7 text-xs gap-1.5" onClick={() => setTheme('light')}>
                     <Sun className="h-3.5 w-3.5" /> Light
-                  </Button>
+                  </UIButton>
                 </div>
               </div>
             </>
@@ -145,20 +202,71 @@ export default function Settings() {
         </CardContent>
       </Card>
 
-      {/* Publishing & Notifications */}
+      {/* Publishing & Timezone */}
       <Card>
         <CardHeader>
           <CardTitle className="text-base">Publishing, Timezone &amp; Notifications</CardTitle>
-          <CardDescription>AI-generated posts always require human approval prior to publishing.</CardDescription>
+          <CardDescription>All scheduled timestamps are stored in UTC and converted accurately to your IANA timezone (DST-aware).</CardDescription>
         </CardHeader>
         <CardContent className="space-y-5">
           {!loading && (
             <>
-              <div className="grid sm:grid-cols-2 gap-4">
-                <div className="space-y-1.5">
-                  <Label className="text-xs">Default Timezone</Label>
-                  <Input value={prefs.timezone} onChange={(e) => setPrefs({ ...prefs, timezone: e.target.value })} placeholder="UTC" />
+              <div className="space-y-3 rounded-lg border border-border bg-muted/30 p-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <Label className="text-xs font-semibold flex items-center gap-1.5">
+                    <Globe className="h-3.5 w-3.5 text-primary" />
+                    Preferred Scheduling Timezone (IANA)
+                  </Label>
+                  <UIButton
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-7 text-[11px] gap-1"
+                    onClick={() => {
+                      setPrefs((p) => ({ ...p, timezone: detectedTz, timezoneConfigured: true }))
+                      setStoredPreferredTimeZone(detectedTz)
+                      toast.info(`Detected browser timezone: ${detectedTz}`)
+                    }}
+                  >
+                    <LocateFixed className="h-3 w-3" />
+                    Use Detected ({detectedTz})
+                  </UIButton>
                 </div>
+
+                <div className="grid sm:grid-cols-2 gap-3">
+                  <Input
+                    value={tzFilter}
+                    onChange={(e) => setTzFilter(e.target.value)}
+                    placeholder="Filter timezones (e.g. Karachi, New_York, London)..."
+                    className="h-9 text-xs bg-background"
+                  />
+                  <Select
+                    value={prefs.timezone}
+                    onValueChange={(v) => setPrefs((p) => ({ ...p, timezone: v, timezoneConfigured: true }))}
+                  >
+                    <SelectTrigger className="h-9 text-xs bg-background">
+                      <SelectValue placeholder="Select timezone" />
+                    </SelectTrigger>
+                    <SelectContent className="max-h-64">
+                      {!filteredTimeZones.includes(prefs.timezone) && isValidTimeZone(prefs.timezone) && (
+                        <SelectItem value={prefs.timezone}>{formatTimeZoneOptionLabel(prefs.timezone)}</SelectItem>
+                      )}
+                      {filteredTimeZones.map((tz) => (
+                        <SelectItem key={tz} value={tz}>
+                          {formatTimeZoneOptionLabel(tz)}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <p className="text-[11px] text-muted-foreground">
+                  Current time in <strong className="text-foreground">{prefs.timezone}</strong> ({getUtcOffsetLabel(prefs.timezone, clockNow)}):{' '}
+                  <span className="font-mono text-foreground">{formatInTimeZone(clockNow, prefs.timezone)}</span>
+                </p>
+              </div>
+
+              <div className="grid sm:grid-cols-2 gap-4">
                 <div className="space-y-1.5">
                   <Label className="text-xs">Shortlink Prompt</Label>
                   <Select value={prefs.shortlinkPreference} onValueChange={(v) => setPrefs({ ...prefs, shortlinkPreference: v })}>
@@ -175,7 +283,7 @@ export default function Settings() {
               <div className="flex items-center justify-between">
                 <div>
                   <Label className="text-sm">Background Scheduling Worker</Label>
-                  <p className="text-xs text-muted-foreground">Automatically publish approved posts at scheduled timestamps.</p>
+                  <p className="text-xs text-muted-foreground">Automatically publish approved posts at scheduled UTC instants.</p>
                 </div>
                 <Switch checked={prefs.schedulingEnabled} onCheckedChange={(v) => setPrefs({ ...prefs, schedulingEnabled: v })} />
               </div>
@@ -209,9 +317,9 @@ export default function Settings() {
             <Label className="text-xs">Inbound Endpoint</Label>
             <div className="flex gap-2">
               <Input value={prefs.n8nWebhookUrl || prefs.webhookUrl || 'Configure below or in Webhooks & API'} readOnly className="font-mono text-xs" />
-              <Button variant="outline" size="icon" onClick={copyWebhook}>
+              <UIButton variant="outline" size="icon" onClick={copyWebhook}>
                 {copied ? <Check className="h-4 w-4 text-emerald-500" /> : <Copy className="h-4 w-4" />}
-              </Button>
+              </UIButton>
             </div>
           </div>
           <div className="space-y-1.5">
@@ -226,10 +334,10 @@ export default function Settings() {
       </Card>
 
       <div>
-        <Button onClick={save} disabled={saving || loading}>
+        <UIButton onClick={save} disabled={saving || loading}>
           {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
           Save Settings
-        </Button>
+        </UIButton>
       </div>
 
       {/* Danger Zone */}
@@ -246,9 +354,9 @@ export default function Settings() {
               <p className="font-medium text-sm">Delete Account</p>
               <p className="text-xs text-muted-foreground">This action cannot be undone.</p>
             </div>
-            <Button variant="destructive" size="sm" onClick={() => setDeleteOpen(true)}>
+            <UIButton variant="destructive" size="sm" onClick={() => setDeleteOpen(true)}>
               Delete Account
-            </Button>
+            </UIButton>
           </div>
         </CardContent>
       </Card>
@@ -266,10 +374,10 @@ export default function Settings() {
             <Input type="password" value={deletePassword} onChange={(e) => setDeletePassword(e.target.value)} placeholder="Current password" />
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setDeleteOpen(false)}>Cancel</Button>
-            <Button variant="destructive" disabled={deleting} onClick={confirmDeleteAccount}>
+            <UIButton variant="outline" onClick={() => setDeleteOpen(false)}>Cancel</UIButton>
+            <UIButton variant="destructive" disabled={deleting} onClick={confirmDeleteAccount}>
               {deleting ? 'Deleting...' : 'Delete Permanently'}
-            </Button>
+            </UIButton>
           </DialogFooter>
         </DialogContent>
       </Dialog>

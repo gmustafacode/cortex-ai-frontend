@@ -91,8 +91,10 @@ export default function Login() {
             </Link>
           </p>
           <p>
-            Protected by <Link to="/terms" className="underline">Terms</Link> &amp;{' '}
-            <Link to="/privacy" className="underline">Privacy Policy</Link>
+            Protected by <Link to="/terms" className="underline">Terms</Link>,{' '}
+            <Link to="/privacy" className="underline">Privacy Policy</Link> &middot;{' '}
+            <Link to="/pricing" className="underline">PKR Plans</Link> &middot;{' '}
+            Built by <Link to="/zero-paradox" className="underline">Zero Paradox</Link>
           </p>
         </div>
       </div>
@@ -100,9 +102,9 @@ export default function Login() {
       <div className="hidden lg:flex flex-col justify-between border-l bg-card p-12">
         <div className="space-y-3 max-w-md">
           <p className="text-xs font-mono uppercase tracking-wider text-primary">Cortex AI Studio</p>
-          <h2 className="text-2xl font-bold tracking-tight">One control plane for 30+ social, video, and newsletter channels.</h2>
+          <h2 className="text-2xl font-bold tracking-tight">One control plane for your 5 core social channels.</h2>
           <p className="text-sm text-muted-foreground leading-relaxed">
-            Schedule YouTube Shorts &amp; Long Videos with custom thumbnails, publish across Meta, LinkedIn, TikTok, and X, and manage team approvals cleanly.
+            Schedule YouTube Shorts &amp; Long Videos with custom thumbnails, publish across Facebook, Instagram, LinkedIn, and TikTok, and manage team approvals cleanly.
           </p>
         </div>
 

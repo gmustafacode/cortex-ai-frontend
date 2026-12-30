@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import api from '@/lib/api'
 import { useAuth } from '@/lib/auth'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -27,6 +28,7 @@ import {
   Info,
   MailCheck,
   ExternalLink,
+  MessageSquare,
 } from 'lucide-react'
 import { toast } from 'sonner'
 
@@ -645,11 +647,18 @@ export default function PlatformAccess() {
                             Batch: <span className="font-mono">{r.submissionBatchId}</span> · Role: {r.requestedRole} · Submitted {new Date(r.createdAt).toLocaleString()}
                           </CardDescription>
                         </div>
-                        {r.status === 'needs_info' && (
-                          <Button size="sm" onClick={() => setRespondTarget(r)} className="h-8 text-xs gap-1.5">
-                            <Send className="h-3.5 w-3.5" /> Submit Requested Info
+                        <div className="flex flex-wrap gap-2">
+                          <Button size="sm" variant="outline" asChild className="h-8 text-xs gap-1.5">
+                            <Link to={`/dashboard/notifications?tab=conversations&requestId=${r._id}&platform=${encodeURIComponent(r.platform)}&code=${encodeURIComponent(r.requestCode)}`}>
+                              <MessageSquare className="h-3.5 w-3.5" /> Message Super Admin
+                            </Link>
                           </Button>
-                        )}
+                          {r.status === 'needs_info' && (
+                            <Button size="sm" onClick={() => setRespondTarget(r)} className="h-8 text-xs gap-1.5">
+                              <Send className="h-3.5 w-3.5" /> Submit Requested Info
+                            </Button>
+                          )}
+                        </div>
                       </div>
                     </CardHeader>
                     <CardContent className="space-y-4 text-xs">

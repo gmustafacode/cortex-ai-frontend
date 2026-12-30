@@ -210,9 +210,9 @@ export default function DashboardLayout() {
             {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
           </Button>
           <Link
-            to="/dashboard/inbox"
+            to="/dashboard/notifications"
             className="relative rounded-md p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground"
-            aria-label="Notifications and Inbox"
+            aria-label="Notifications and Support"
           >
             <Bell className="h-4 w-4" />
             {unreadCount > 0 && (

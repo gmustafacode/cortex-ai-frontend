@@ -3,6 +3,7 @@ import { useLocation } from 'react-router-dom'
 import { useAuth } from '@/lib/auth'
 import api from '@/lib/api'
 import { SuperAdminPlatformAccessTab } from '@/components/admin/SuperAdminPlatformAccessTab'
+import { SuperAdminConversationsTab } from '@/components/admin/SuperAdminConversationsTab'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -313,6 +314,7 @@ export default function SuperAdmin() {
         <TabsList className="flex flex-wrap h-auto gap-1">
           <TabsTrigger value="platforms">Platform Activation ({platforms.length})</TabsTrigger>
           <TabsTrigger value="access-approvals">Access & Approvals</TabsTrigger>
+          <TabsTrigger value="support-comms">Support & Comms</TabsTrigger>
           <TabsTrigger value="users">Users & Quotas ({users.length})</TabsTrigger>
           <TabsTrigger value="queues">Queues & Health</TabsTrigger>
           <TabsTrigger value="plans">Plans ({plans.length})</TabsTrigger>
@@ -324,6 +326,11 @@ export default function SuperAdmin() {
         {/* Access & Approvals Center */}
         <TabsContent value="access-approvals">
           <SuperAdminPlatformAccessTab />
+        </TabsContent>
+
+        {/* Admin <-> Super Admin Conversations */}
+        <TabsContent value="support-comms">
+          <SuperAdminConversationsTab />
         </TabsContent>
 
         {/* Platform Management — Activate / Deactivate All 32 Platforms */}

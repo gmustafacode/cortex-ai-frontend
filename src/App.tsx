@@ -41,6 +41,7 @@ import Autopost from '@/pages/dashboard/Autopost'
 import Developer from '@/pages/dashboard/Developer'
 import Plugs from '@/pages/dashboard/Plugs'
 import ChannelsRules from '@/pages/dashboard/ChannelsRules'
+import PlatformAccess from '@/pages/dashboard/PlatformAccess'
 
 export default function App() {
   return (
@@ -54,7 +55,7 @@ export default function App() {
             <Route path="/super-admin/login" element={<GuestOnlyRoute><SuperAdminLogin /></GuestOnlyRoute>} />
             <Route path="/onboarding" element={<OnboardingRoute><Onboarding /></OnboardingRoute>} />
             <Route
-              path="/super-admin"
+              path="/super-admin/*"
               element={
                 <SuperAdminRoute>
                   <SuperAdminLayout>
@@ -94,6 +95,7 @@ export default function App() {
               <Route path="bio" element={<LinkInBio />} />
               <Route path="inbox" element={<Inbox />} />
               <Route path="business" element={<BusinessProfile />} />
+              <Route path="platform-access" element={<PlatformAccess />} />
               <Route path="automation" element={<Automation />} />
               <Route path="plugs" element={<Plugs />} />
               <Route path="channels-rules" element={<ChannelsRules />} />

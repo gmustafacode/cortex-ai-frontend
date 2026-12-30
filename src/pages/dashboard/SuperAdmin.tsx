@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useLocation } from 'react-router-dom'
 import { useAuth } from '@/lib/auth'
 import api from '@/lib/api'
+import { SuperAdminPlatformAccessTab } from '@/components/admin/SuperAdminPlatformAccessTab'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -33,6 +35,8 @@ import { toast } from 'sonner'
 
 export default function SuperAdmin() {
   const { isSuperAdmin } = useAuth()
+  const location = useLocation()
+  const defaultTab = location.pathname.includes('platform-access') ? 'access-approvals' : 'platforms'
   const [overview, setOverview] = useState<any>(null)
   const [queueHealth, setQueueHealth] = useState<any>(null)
   const [platforms, setPlatforms] = useState<any[]>([])
@@ -305,9 +309,10 @@ export default function SuperAdmin() {
         ))}
       </div>
 
-      <Tabs defaultValue="platforms" className="space-y-4">
+      <Tabs defaultValue={defaultTab} className="space-y-4">
         <TabsList className="flex flex-wrap h-auto gap-1">
           <TabsTrigger value="platforms">Platform Activation ({platforms.length})</TabsTrigger>
+          <TabsTrigger value="access-approvals">Access & Approvals</TabsTrigger>
           <TabsTrigger value="users">Users & Quotas ({users.length})</TabsTrigger>
           <TabsTrigger value="queues">Queues & Health</TabsTrigger>
           <TabsTrigger value="plans">Plans ({plans.length})</TabsTrigger>
@@ -315,6 +320,11 @@ export default function SuperAdmin() {
           <TabsTrigger value="billing">Payments & Coupons</TabsTrigger>
           <TabsTrigger value="logs">Publishing & Audit Logs</TabsTrigger>
         </TabsList>
+
+        {/* Access & Approvals Center */}
+        <TabsContent value="access-approvals">
+          <SuperAdminPlatformAccessTab />
+        </TabsContent>
 
         {/* Platform Management — Activate / Deactivate All 32 Platforms */}
         <TabsContent value="platforms">

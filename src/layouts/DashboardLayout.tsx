@@ -35,6 +35,7 @@ import {
   Plus,
   PanelLeftClose,
   PanelLeftOpen,
+  KeyRound,
 } from 'lucide-react'
 
 const baseSections = [
@@ -75,6 +76,7 @@ const baseSections = [
     label: 'Organization',
     items: [
       { href: '/dashboard/business', label: 'Brand Profile', icon: Building2 },
+      { href: '/dashboard/platform-access', label: 'Platform Access & Approval', icon: KeyRound },
       { href: '/dashboard/team', label: 'Team & Roles', icon: Users },
       { href: '/dashboard/billing', label: 'Billing', icon: CreditCard },
       { href: '/dashboard/settings', label: 'Settings', icon: Settings },

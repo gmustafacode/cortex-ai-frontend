@@ -79,7 +79,7 @@ export default function Pricing() {
             Transparent plans built for creators, brands & agencies
           </h1>
           <p className="text-muted-foreground max-w-2xl mx-auto text-sm md:text-base">
-            Publish reliably to Facebook, Instagram, YouTube, TikTok & LinkedIn with platform-wise composition, AI content assistance, human approval workflows, and accurate multi-window quotas.
+            Publish reliably across 32 registered platforms — including Facebook, Instagram, YouTube, TikTok, LinkedIn, X, Threads, Reddit, Pinterest, Bluesky, Mastodon, WordPress, Medium, Dev.to, Hashnode &amp; more — with unified AI composition, human approval workflows, and multi-window quotas.
           </p>
 
           {/* 4-duration toggle */}
@@ -98,27 +98,30 @@ export default function Pricing() {
           </div>
         </div>
 
-        {/* Five Supported Platforms + One Post One Credit Highlight */}
+        {/* 32-Platform Universal Ecosystem + One Post One Credit Highlight */}
         <div className="grid gap-4 md:grid-cols-2">
           <Card className="bg-card/70">
             <CardHeader className="pb-2">
               <CardTitle className="text-base flex items-center gap-2">
-                <Layers className="h-4 w-4 text-primary" /> 5 Supported Platforms — Genuine Integrations Only
+                <Layers className="h-4 w-4 text-primary" /> 32 Registered Platforms — Genuine Adapters Only
               </CardTitle>
               <CardDescription className="text-xs">
-                We only advertise platforms with complete OAuth, media validation, publishing & analytics support.
+                7 Core Social OAuth integrations + 25 Extended Publishing, Community, Visual, Decentralized &amp; Newsletter adapters.
               </CardDescription>
             </CardHeader>
             <CardContent className="flex flex-wrap gap-2">
               {(corePlatforms.length > 0
                 ? corePlatforms.map((p) => p.id)
-                : ['facebook', 'instagram', 'youtube', 'tiktok', 'linkedin']
+                : ['facebook', 'instagram', 'youtube', 'tiktok', 'linkedin', 'x', 'threads']
               ).map((pid: string) => (
                 <div key={pid} className="inline-flex items-center gap-1.5 rounded-full border bg-background px-3 py-1 text-xs font-medium capitalize">
                   <PlatformIcon platform={pid} className="h-3.5 w-3.5" />
                   {pid}
                 </div>
               ))}
+              <div className="inline-flex items-center rounded-full border border-dashed bg-muted/50 px-3 py-1 text-xs font-medium text-muted-foreground">
+                +25 Community, Publishing &amp; Visual channels
+              </div>
             </CardContent>
           </Card>
 
@@ -133,7 +136,7 @@ export default function Pricing() {
             </CardHeader>
             <CardContent className="text-xs text-muted-foreground flex items-start gap-2">
               <Info className="h-4 w-4 text-primary shrink-0 mt-0.5" />
-              <span>Your plan&apos;s Connected Accounts limit governs how many separate profiles, pages, or channels you can link across the 5 platforms.</span>
+              <span>Your plan&apos;s Connected Accounts limit governs how many separate profiles, pages, channels, or blogs you can link across all supported platforms.</span>
             </CardContent>
           </Card>
         </div>

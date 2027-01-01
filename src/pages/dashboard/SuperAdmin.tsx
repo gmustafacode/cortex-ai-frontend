@@ -7,6 +7,8 @@ import { SuperAdminConversationsTab } from '@/components/admin/SuperAdminConvers
 import { SuperAdminQuotaCenter } from '@/components/admin/SuperAdminQuotaCenter'
 import { SuperAdminUserInspectDialog } from '@/components/admin/SuperAdminUserInspectDialog'
 import { SuperAdminSubDialog } from '@/components/admin/SuperAdminSubDialog'
+import { SuperAdminAiTab } from '@/components/admin/SuperAdminAiTab'
+import { SuperAdminAdsTab } from '@/components/admin/SuperAdminAdsTab'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -42,6 +44,8 @@ import {
   Tag,
   Trash2,
   UserCheck,
+  KeyRound,
+  Stethoscope,
   Users,
   UserX,
 } from 'lucide-react'
@@ -90,6 +94,11 @@ export default function SuperAdmin() {
   const [platformSearch, setPlatformSearch] = useState('')
   const [platformCategory, setPlatformCategory] = useState('all')
   const [auditSearch, setAuditSearch] = useState('')
+  const [platCredTarget, setPlatCredTarget] = useState<any>(null)
+  const [platCredValues, setPlatCredValues] = useState<Record<string, string>>({})
+  const [savingPlatCreds, setSavingPlatCreds] = useState(false)
+  const [platDiagResult, setPlatDiagResult] = useState<any>(null)
+  const [testingPlatform, setTestingPlatform] = useState<string | null>(null)
 
   // Dialog states
   const [userDetail, setUserDetail] = useState<any>(null)
@@ -232,6 +241,45 @@ export default function SuperAdmin() {
       },
       nextStatus === 'MAINTENANCE' ? 'Put in maintenance freeze' : 'Restored to ACTIVE'
     )
+  }
+
+  const openPlatformCredsModal = (p: any) => {
+    const defaults: Record<string, string> = {}
+    for (const k of (p.envVars || [])) defaults[k] = ''
+    setPlatCredValues(defaults)
+    setPlatCredTarget(p)
+  }
+
+  const savePlatformCreds = async () => {
+    if (!platCredTarget) return
+    setSavingPlatCreds(true)
+    try {
+      await api.put(`/super-admin/platforms/${platCredTarget.key}/credentials`, {
+        credentials: platCredValues,
+      })
+      toast.success(`${platCredTarget.label}: Encrypted developer credentials updated`)
+      setPlatCredTarget(null)
+      setPlatCredValues({})
+      load()
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || 'Failed to save platform credentials')
+    } finally {
+      setSavingPlatCreds(false)
+    }
+  }
+
+  const runPlatformDiagnostic = async (p: any) => {
+    setTestingPlatform(p.key)
+    try {
+      const res = await api.post(`/super-admin/platforms/${p.key}/test`)
+      setPlatDiagResult(res.data?.diagnostic || null)
+      toast.success(`${p.label} diagnostics completed`)
+      load()
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || 'Platform diagnostic test failed')
+    } finally {
+      setTestingPlatform(null)
+    }
   }
 
   const updateUserStatus = async (id: string, status: 'active' | 'suspended' | 'blocked' | 'deactivated') => {
@@ -520,7 +568,9 @@ export default function SuperAdmin() {
           <TabsTrigger value="invoices" className="text-xs gap-1"><FileText className="h-3.5 w-3.5" /> Invoices ({invoices.length})</TabsTrigger>
           <TabsTrigger value="coupons" className="text-xs gap-1"><Receipt className="h-3.5 w-3.5" /> Coupons ({coupons.length})</TabsTrigger>
           <TabsTrigger value="entitlements" className="text-xs gap-1"><Sliders className="h-3.5 w-3.5" /> Entitlements</TabsTrigger>
-          <TabsTrigger value="logs" className="text-xs gap-1">Audit & Pub Logs</TabsTrigger>
+          <TabsTrigger value="ai-infra" className="text-xs gap-1">AI Infrastructure</TabsTrigger>
+          <TabsTrigger value="ads-governance" className="text-xs gap-1">Ads Governance</TabsTrigger>
+          <TabsTrigger value="logs" className="text-xs gap-1">Audit &amp; Pub Logs</TabsTrigger>
           <TabsTrigger value="platforms" className="text-xs gap-1">Platforms & Health</TabsTrigger>
           <TabsTrigger value="access-approvals" className="text-xs gap-1">Access Approvals</TabsTrigger>
           <TabsTrigger value="support-comms" className="text-xs gap-1">Support Comms</TabsTrigger>
@@ -1198,65 +1248,98 @@ export default function SuperAdmin() {
                 <div className="flex flex-wrap gap-2">
                   <Input placeholder="Filter platform..." value={platformSearch} onChange={(e) => setPlatformSearch(e.target.value)} className="w-44 h-8 text-xs" />
                   <Select value={platformCategory} onValueChange={setPlatformCategory}>
-                    <SelectTrigger className="w-36 h-8 text-xs"><SelectValue /></SelectTrigger>
+                    <SelectTrigger className="w-40 h-8 text-xs"><SelectValue /></SelectTrigger>
                     <SelectContent>
-                      {['all', 'core', 'social', 'publishing', 'community', 'developer'].map((c) => (
+                      {['all', 'core', 'community', 'publishing', 'microblog', 'visual', 'streaming', 'messaging', 'decentralized', 'newsletter', 'business', 'social'].map((c) => (
                         <SelectItem key={c} value={c} className="capitalize">{c === 'all' ? 'All Categories' : c}</SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
                 </div>
               </div>
+              {platDiagResult && (
+                <div className="rounded-lg border bg-muted/40 p-3 text-xs flex flex-wrap items-center justify-between gap-2">
+                  <div className="space-y-0.5">
+                    <p className="font-semibold">
+                      Diagnostic: {platDiagResult.label} — {platDiagResult.configured ? 'Configured' : 'Missing Env Keys'}
+                    </p>
+                    <p className="text-muted-foreground">
+                      Auth: {platDiagResult.authType} · Connected Accounts: {platDiagResult.connectedAccounts}
+                      {platDiagResult.oauthUrlTest?.tested ? ` · OAuth: ${platDiagResult.oauthUrlTest.message}` : ''}
+                      {platDiagResult.missingEnvVars?.length > 0 ? ` · Missing: ${platDiagResult.missingEnvVars.join(', ')}` : ''}
+                    </p>
+                  </div>
+                  <Button size="sm" variant="ghost" className="h-6 text-[11px]" onClick={() => setPlatDiagResult(null)}>Dismiss</Button>
+                </div>
+              )}
             </CardHeader>
             <CardContent className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {filteredPlatforms.map((p) => {
                 const disabled = !p.isEnabled
                 const frozen = p.status === 'MAINTENANCE'
+                const capKeys = Object.entries(p.capabilities || {}).filter(([, v]) => Boolean(v)).map(([k]) => k)
                 return (
                   <div
                     key={p.key}
-                    className={`rounded-lg border p-4 space-y-3 ${
+                    className={`rounded-lg border p-4 space-y-2.5 flex flex-col justify-between ${
                       disabled ? 'border-red-300 bg-red-50/30 dark:bg-red-950/10' : frozen ? 'border-amber-300 bg-amber-50/30 dark:bg-amber-950/10' : ''
                     }`}
                   >
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <p className="font-semibold text-sm">{p.label}</p>
-                        <p className="text-[11px] text-muted-foreground capitalize">
-                          {p.category} · {p.configured ? 'Keys configured' : 'Keys missing'}
-                        </p>
+                    <div className="space-y-2">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="font-semibold text-sm truncate">{p.label}</p>
+                          <p className="text-[11px] text-muted-foreground capitalize">
+                            {p.category} · {p.authType} · {p.apiVersion || 'v1'}
+                          </p>
+                        </div>
+                        <Badge variant={!disabled && !frozen ? (p.configured ? 'default' : 'outline') : 'destructive'} className="text-[10px] shrink-0">
+                          {disabled ? 'DEACTIVATED' : frozen ? 'MAINTENANCE' : p.configured ? 'READY' : 'KEYS REQ'}
+                        </Badge>
                       </div>
-                      <Badge variant={!disabled && !frozen ? 'default' : 'destructive'} className="text-[10px]">
-                        {disabled ? 'DEACTIVATED' : p.status}
-                      </Badge>
+
+                      <div className="text-[10px] text-muted-foreground space-y-0.5 bg-muted/40 rounded px-2 py-1.5">
+                        <p>Accounts: <strong className="text-foreground">{p.stats?.connectedAccounts ?? 0}</strong> · Published: <strong className="text-foreground">{p.stats?.publishedPosts ?? 0}</strong> · Failed: <strong className="text-foreground">{p.stats?.failedPosts ?? 0}</strong></p>
+                        {p.scopes && <p className="truncate" title={p.scopes}>Scopes: {p.scopes}</p>}
+                        {p.envVars?.length > 0 && <p className="truncate font-mono" title={p.envVars.join(', ')}>Env: {p.envVars.join(', ')}</p>}
+                        {capKeys.length > 0 && <p className="truncate">Caps: {capKeys.slice(0, 6).join(', ')}</p>}
+                      </div>
+
+                      <div className="space-y-1.5 text-xs">
+                        <div className="flex items-center justify-between">
+                          <span className="text-muted-foreground">Enabled</span>
+                          <Switch checked={Boolean(p.isEnabled)} onCheckedChange={(val) => updatePlatformConfig(p.key, { isEnabled: val }, val ? 'Activated' : 'Deactivated')} />
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span className="text-muted-foreground">Allow Connect</span>
+                          <Switch checked={Boolean(p.allowNewConnections)} onCheckedChange={(val) => updatePlatformConfig(p.key, { allowNewConnections: val }, 'Updated connect flag')} />
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span className="text-muted-foreground">Allow Publish</span>
+                          <Switch checked={Boolean(p.allowPublishing)} onCheckedChange={(val) => updatePlatformConfig(p.key, { allowPublishing: val }, 'Updated publish flag')} />
+                        </div>
+                      </div>
+                      {p.stats?.recentErrors?.length > 0 && (
+                        <div className="text-[11px] bg-destructive/10 text-destructive rounded px-2 py-1.5 flex items-start gap-1.5">
+                          <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+                          <span className="line-clamp-2">{p.stats.recentErrors[0].errorMessage || p.stats.recentErrors[0].errorCode}</span>
+                        </div>
+                      )}
                     </div>
-                    <div className="space-y-2 text-xs">
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted-foreground">Enabled</span>
-                        <Switch checked={Boolean(p.isEnabled)} onCheckedChange={(val) => updatePlatformConfig(p.key, { isEnabled: val }, val ? 'Activated' : 'Deactivated')} />
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted-foreground">Allow Connect</span>
-                        <Switch checked={Boolean(p.allowNewConnections)} onCheckedChange={(val) => updatePlatformConfig(p.key, { allowNewConnections: val }, 'Updated connect flag')} />
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted-foreground">Allow Publish</span>
-                        <Switch checked={Boolean(p.allowPublishing)} onCheckedChange={(val) => updatePlatformConfig(p.key, { allowPublishing: val }, 'Updated publish flag')} />
-                      </div>
-                    </div>
-                    {p.stats?.recentErrors?.length > 0 && (
-                      <div className="text-[11px] bg-destructive/10 text-destructive rounded px-2 py-1.5 flex items-start gap-1.5">
-                        <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
-                        <span className="line-clamp-2">{p.stats.recentErrors[0].errorMessage || p.stats.recentErrors[0].errorCode}</span>
-                      </div>
-                    )}
-                    <div className="flex gap-2">
-                      <Button size="sm" variant="outline" className="flex-1 h-8 text-xs gap-1" onClick={() => updatePlatformConfig(p.key, { isEnabled: !p.isEnabled }, 'Toggled')}>
-                        <Power className="h-3.5 w-3.5" /> {p.isEnabled ? 'Deactivate' : 'Activate'}
+
+                    <div className="grid grid-cols-2 gap-1.5 pt-1">
+                      <Button size="sm" variant="outline" className="h-7 text-[11px] gap-1" onClick={() => runPlatformDiagnostic(p)} disabled={testingPlatform === p.key}>
+                        <Stethoscope className="h-3 w-3" /> {testingPlatform === p.key ? 'Testing…' : 'Test'}
                       </Button>
-                      <Button size="sm" variant="outline" className="flex-1 h-8 text-xs gap-1" onClick={() => toggleFreeze(p)}>
-                        {p.status === 'ACTIVE' ? <><Snowflake className="h-3.5 w-3.5" /> Freeze</> : <><PlayCircle className="h-3.5 w-3.5" /> Resume</>}
-                      </Button>
+                      {(p.envVars?.length > 0) ? (
+                        <Button size="sm" variant="outline" className="h-7 text-[11px] gap-1" onClick={() => openPlatformCredsModal(p)}>
+                          <KeyRound className="h-3 w-3" /> Keys
+                        </Button>
+                      ) : (
+                        <Button size="sm" variant="outline" className="h-7 text-[11px] gap-1" onClick={() => toggleFreeze(p)}>
+                          {p.status === 'ACTIVE' ? <><Snowflake className="h-3 w-3" /> Freeze</> : <><PlayCircle className="h-3 w-3" /> Resume</>}
+                        </Button>
+                      )}
                     </div>
                   </div>
                 )
@@ -1281,6 +1364,10 @@ export default function SuperAdmin() {
             </CardContent>
           </Card>
         </TabsContent>
+
+        {/* 11B. AI INFRASTRUCTURE CONTROL CENTER */}
+        <TabsContent value="ai-infra"><SuperAdminAiTab /></TabsContent>
+        <TabsContent value="ads-governance"><SuperAdminAdsTab /></TabsContent>
 
         {/* Preserved Access Approvals & Support Comms */}
         <TabsContent value="access-approvals"><SuperAdminPlatformAccessTab /></TabsContent>
@@ -1375,6 +1462,44 @@ export default function SuperAdmin() {
           <DialogFooter>
             <Button variant="outline" onClick={() => setRoleOpen(false)}>Cancel</Button>
             <Button onClick={saveRole}>{editingRoleId ? 'Save Changes' : 'Create Role'}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={Boolean(platCredTarget)} onOpenChange={(o) => !o && setPlatCredTarget(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Configure {platCredTarget?.label} Developer Credentials</DialogTitle>
+            <DialogDescription>
+              Values are encrypted with AES-256-GCM before saving. Existing stored values stay masked and are never re-exposed.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3 text-xs">
+            {(platCredTarget?.envVars || []).map((envKey: string) => (
+              <div key={envKey} className="space-y-1">
+                <div className="flex items-center justify-between">
+                  <Label className="font-mono text-[11px]">{envKey}</Label>
+                  {platCredTarget?.credentialHints?.[envKey] && (
+                    <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-mono">
+                      Stored: {platCredTarget.credentialHints[envKey]}
+                    </span>
+                  )}
+                </div>
+                <Input
+                  type={/SECRET|TOKEN|KEY|PASSWORD/i.test(envKey) ? 'password' : 'text'}
+                  placeholder={platCredTarget?.credentialHints?.[envKey] ? 'Leave unchanged or enter new value' : `Enter ${envKey}`}
+                  value={platCredValues[envKey] || ''}
+                  onChange={(e) => setPlatCredValues((prev) => ({ ...prev, [envKey]: e.target.value }))}
+                  className="h-8 text-xs font-mono"
+                />
+              </div>
+            ))}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setPlatCredTarget(null)}>Cancel</Button>
+            <Button onClick={savePlatformCreds} disabled={savingPlatCreds}>
+              {savingPlatCreds ? 'Saving…' : 'Encrypt & Save'}
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

@@ -4,7 +4,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
-import { getPlatformLabel } from '@/lib/platforms'
+import { getPlatformLabel, getPlatformMeta } from '@/lib/platforms'
 import { CheckCircle2, AlertTriangle, Hash, Sparkles, Search, Wand2, ShieldCheck, Loader2, Plus } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
@@ -91,11 +91,24 @@ export const ComposerSeoPanel: React.FC<SeoPanelProps> = ({
                 { label: 'Conversation CTA', ok: hasCta, tip: hasCta ? 'Engagement cue found' : 'Invite perspective/comments' },
             ]
         }
-        return [
-            { label: 'Engaging Opening', ok: firstLine.length >= 15, tip: firstLine.length ? `${firstLine.length} chars` : 'Add opening hook' },
-            { label: 'Clear Value / Copy', ok: len >= 40, tip: `${len} chars` },
-            { label: 'Clear Call-to-Action', ok: hasCta, tip: hasCta ? 'CTA found' : 'Add a next step for readers' },
+        const meta = getPlatformMeta(platform)
+        const dynamicChecks: QualityCheck[] = [
+            { label: 'Engaging Opening / Hook', ok: firstLine.length >= 12, tip: firstLine.length ? `${firstLine.length} chars` : 'Add opening line' },
+            { label: `Within ${meta.label} Length (${meta.maxTextChars.toLocaleString()})`, ok: len >= 15 && len <= meta.maxTextChars, tip: `${len}/${meta.maxTextChars.toLocaleString()}` },
         ]
+        if (meta.maxTitleChars) {
+            dynamicChecks.push({ label: `SEO Title (<= ${meta.maxTitleChars} chars)`, ok: title.trim().length >= 8 && title.trim().length <= meta.maxTitleChars, tip: `${title.trim().length}/${meta.maxTitleChars}` })
+        }
+        if (meta.maxTagCount) {
+            const tCount = tags.split(',').filter((t) => t.trim()).length
+            dynamicChecks.push({ label: `Topic Tags (1–${meta.maxTagCount})`, ok: tCount >= 1 && tCount <= meta.maxTagCount, tip: `${tCount}/${meta.maxTagCount} tags` })
+        } else if (meta.maxHashtags > 0) {
+            dynamicChecks.push({ label: `Hashtags (<= ${meta.maxHashtags})`, ok: hashtagList.length >= 1 && hashtagList.length <= meta.maxHashtags, tip: `${hashtagList.length} hashtags` })
+        }
+        if (meta.maxTextChars >= 400) {
+            dynamicChecks.push({ label: 'Clear Call-to-Action', ok: hasCta, tip: hasCta ? 'CTA found' : 'Invite response / click' })
+        }
+        return dynamicChecks
     }, [platform, title, bodyForCheck, hashtagList.length, tags, keywords])
 
     const score = checks.length ? Math.round((checks.filter((c) => c.ok).length / checks.length) * 100) : 0

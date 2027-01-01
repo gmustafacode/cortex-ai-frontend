@@ -35,6 +35,10 @@ import {
   Tag,
   Plus,
   ExternalLink,
+  RefreshCw,
+  Wand2,
+  ShieldCheck,
+  AlertTriangle,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
@@ -43,12 +47,17 @@ import ComposerPlatformPreview from '@/components/ComposerPlatformPreview'
 import ComposerSeoPanel from '@/components/ComposerSeoPanel'
 import {
   CORE_COMPOSER_PLATFORMS,
+  UNIVERSAL_PLATFORM_IDS,
+  PLATFORM_CAPABILITY_MATRIX_INFO,
   TIKTOK_PRIVACY_OPTIONS,
   YOUTUBE_CATEGORIES,
   formatBytes,
   getPlatformLabel,
   getPlatformMeta,
+  hydrateDynamicPlatformMeta,
   normalizePlatformId,
+  validateFormatCompatibility,
+  type ServerCapabilityItem,
 } from '@/lib/platforms'
 import {
   detectBrowserTimeZone,
@@ -61,7 +70,7 @@ import {
   setStoredPreferredTimeZone,
   zonedLocalToUtcIso,
 } from '@/lib/timezone'
-import { uploadMediaDirectToCloudinary, uploadVideoResumable, type UploadProgress } from '@/lib/resumableUpload'
+import { computeFileFingerprint, uploadMediaDirectToCloudinary, uploadVideoResumable, type UploadProgress } from '@/lib/resumableUpload'
 
 interface Account {
   _id: string
@@ -117,6 +126,16 @@ interface MediaItem {
   size?: number
 }
 
+type VariantOrigin = 'manual' | 'ai_generated' | 'user_edited' | 'stale' | 'approved'
+
+interface AiOptionModel {
+  id: string
+  providerId: string
+  displayName: string
+  taskTypes?: string[]
+  isDefault?: boolean
+}
+
 interface PlatformDraft {
   format: string
   text: string
@@ -140,6 +159,10 @@ interface PlatformDraft {
   disableDuet: boolean
   disableStitch: boolean
   media: MediaItem[]
+  variantOrigin?: VariantOrigin
+  qualityScore?: number
+  qualityWarnings?: string[]
+  qualityRecommendations?: string[]
 }
 
 interface PlatformResult {
@@ -152,11 +175,12 @@ interface PlatformResult {
 
 function createEmptyDraft(platform: string): PlatformDraft {
   const plt = normalizePlatformId(platform)
+  const meta = getPlatformMeta(plt)
   const defaultFormat =
     plt === 'youtube' ? 'video'
       : plt === 'instagram' ? 'image'
         : plt === 'tiktok' ? 'video'
-          : 'text'
+          : meta.formats[0] || 'text'
   return {
     format: defaultFormat,
     text: '',
@@ -235,8 +259,24 @@ function validateDraft(platform: string, draft: PlatformDraft): string[] {
     }
   } else if (platform === 'linkedin' && draft.format === 'document') {
     if (!draft.media.some((m) => m.kind === 'document')) errs.push('LinkedIn Document post requires a PDF file or document URL.')
-  } else if (draft.format === 'article' && !draft.linkUrl.trim()) {
+  } else if (platform === 'reddit') {
+    if (!draft.title.trim()) errs.push('Reddit requires a post title (max 300 chars).')
+    if (!draft.targetId.trim()) errs.push('Reddit requires a target Subreddit (without r/).')
+  } else if (platform === 'pinterest') {
+    if (draft.media.length === 0) errs.push('Pinterest requires an image or video Pin asset.')
+    if (!draft.targetId.trim()) errs.push('Pinterest requires a Board ID.')
+  } else if (platform === 'dribbble') {
+    if (draft.media.length === 0) errs.push('Dribbble requires an image asset.')
+    if (!draft.title.trim()) errs.push('Dribbble requires a shot title.')
+  } else if (['wordpress', 'medium', 'devto', 'hashnode', 'listmonk'].includes(platform)) {
+    if (!draft.title.trim()) errs.push(`${meta.label} requires a headline / email subject.`)
+    if (!merged.trim()) errs.push(`${meta.label} requires article or campaign body content.`)
+  } else if (meta.targetIdRequired && !draft.targetId.trim()) {
+    errs.push(`${meta.label} requires ${meta.targetIdLabel || 'Target ID'}.`)
+  } else if (draft.format === 'article' && !draft.linkUrl.trim() && ['facebook', 'linkedin', 'vk', 'lemmy', 'reddit'].includes(platform)) {
     errs.push(`${meta.label} link/article post requires a valid URL.`)
+  } else if (meta.requiresMedia && draft.media.length === 0) {
+    errs.push(`${meta.label} requires media.`)
   } else if (!merged.trim() && draft.media.length === 0 && !draft.linkUrl.trim()) {
     errs.push(`${meta.label} post requires text, media, or a link.`)
   }
@@ -257,6 +297,9 @@ function validateDraft(platform: string, draft: PlatformDraft): string[] {
 export default function Composer() {
   const [searchParams] = useSearchParams()
   const [accounts, setAccounts] = useState<Account[]>([])
+  const [serverPlatforms, setServerPlatforms] = useState<ServerCapabilityItem[]>([])
+  const [showAllPlatforms, setShowAllPlatforms] = useState(false)
+  const [platformPickerSearch, setPlatformPickerSearch] = useState('')
   const [facebookPages, setFacebookPages] = useState<FacebookPage[]>([])
   const [youtubePlaylists, setYoutubePlaylists] = useState<YouTubePlaylist[]>([])
 
@@ -284,6 +327,28 @@ export default function Composer() {
   const [searchingMedia, setSearchingMedia] = useState(false)
   const [unsplashResults, setUnsplashResults] = useState<{ id: string; url: string; thumb: string; alt: string }[]>([])
   const [pexelsResults, setPexelsResults] = useState<{ id: number; url: string; thumb: string; alt: string }[]>([])
+
+  // Master Content, Shared Media & One-Click Multi-Platform AI State
+  const [masterContent, setMasterContent] = useState('')
+  const [sharedContentType, setSharedContentType] = useState<string>('auto')
+  const [masterLinkUrl, setMasterLinkUrl] = useState('')
+  const [aiKeywords, setAiKeywords] = useState('')
+  const [aiCta, setAiCta] = useState('')
+  const [aiObjective, setAiObjective] = useState('engagement')
+  const [aiLanguage, setAiLanguage] = useState('English')
+  const [preferredAiModel, setPreferredAiModel] = useState('auto')
+  const [includeWebResearch, setIncludeWebResearch] = useState(false)
+  const [aiOptions, setAiOptions] = useState<AiOptionModel[]>([])
+  const [aiVariants, setAiVariants] = useState<Record<string, any>>({})
+  const [aiCitations, setAiCitations] = useState<Array<{ title?: string; url: string; snippet?: string }>>([])
+  const [aiStatusMessage, setAiStatusMessage] = useState<string | null>(null)
+  const [generatingAll, setGeneratingAll] = useState(false)
+  const [regeneratingPlatform, setRegeneratingPlatform] = useState<string | null>(null)
+  const [formatCompatWarnings, setFormatCompatWarnings] = useState<string[]>([])
+  const [validSubmissionOverride, setValidSubmissionOverride] = useState<string[] | null>(null)
+  const [sharedMedia, setSharedMedia] = useState<MediaItem[]>([])
+  const [mediaAssetId, setMediaAssetId] = useState<string | null>(null)
+  const sharedMediaInputRef = useRef<HTMLInputElement>(null)
 
   // Inline AI generator
   const [aiTopic, setAiTopic] = useState('')
@@ -317,6 +382,14 @@ export default function Composer() {
   }, [detectedTz, timeZone])
 
   useEffect(() => {
+    api.get('/social/capabilities')
+      .then((res) => {
+        const list: ServerCapabilityItem[] = res.data?.platforms || res.data?.corePlatforms || []
+        hydrateDynamicPlatformMeta(list)
+        setServerPlatforms(list)
+      })
+      .catch(() => {})
+
     api.get('/social/accounts')
       .then((res) => {
         const list: Account[] = Array.isArray(res.data) ? res.data : []
@@ -371,26 +444,305 @@ export default function Composer() {
     api.get('/content-tools/signatures').then((r) => setSignatures(r.data?.signatures || [])).catch(() => {})
     api.get('/posts/tags').then((r) => setAllTags(r.data?.tags || [])).catch(() => {})
     api.get('/media-library').then((r) => setLibraryAssets(r.data?.assets || [])).catch(() => {})
+    api.get('/ai/options')
+      .then((r) => {
+        if (Array.isArray(r.data?.models)) setAiOptions(r.data.models)
+        const prefs = r.data?.preferences
+        if (prefs?.aiLanguage) setAiLanguage(prefs.aiLanguage)
+        if (prefs?.contentTone) setAiTone(prefs.contentTone)
+        if (prefs?.preferredAiModel) setPreferredAiModel(prefs.preferredAiModel)
+      })
+      .catch(() => {})
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
+  const availablePlatformUniverse = useMemo(() => {
+    const fromServer = serverPlatforms.map((s) => normalizePlatformId(s.platform))
+    const fromAccounts = accounts.map((a) => normalizePlatformId(a.platform))
+    return Array.from(new Set([...CORE_COMPOSER_PLATFORMS, ...fromAccounts, ...fromServer, ...UNIVERSAL_PLATFORM_IDS]))
+  }, [serverPlatforms, accounts])
+
   const allPlatformTabs = useMemo(() => {
-    const connectedExtra = accounts
-      .map((a) => normalizePlatformId(a.platform))
-      .filter((p) => !CORE_COMPOSER_PLATFORMS.includes(p as any))
-    return Array.from(new Set([...CORE_COMPOSER_PLATFORMS, ...connectedExtra]))
-  }, [accounts])
+    const connectedIds = accounts.map((a) => normalizePlatformId(a.platform))
+    const base = showAllPlatforms
+      ? availablePlatformUniverse
+      : Array.from(new Set([...CORE_COMPOSER_PLATFORMS, ...connectedIds, ...selectedPlatforms, activePlatform]))
+    const q = platformPickerSearch.trim().toLowerCase()
+    if (!q) return base
+    return availablePlatformUniverse.filter((p) => {
+      const m = getPlatformMeta(p)
+      return p.includes(q) || m.label.toLowerCase().includes(q) || (m.category || '').toLowerCase().includes(q)
+    })
+  }, [accounts, selectedPlatforms, activePlatform, showAllPlatforms, availablePlatformUniverse, platformPickerSearch])
 
   const activeDraft = drafts[activePlatform] || createEmptyDraft(activePlatform)
   const activeMeta = getPlatformMeta(activePlatform)
   const activeAccounts = accounts.filter((a) => normalizePlatformId(a.platform) === activePlatform)
   const activeAccount = activeAccounts.find((a) => a._id === activeDraft.socialAccountId) || activeAccounts[0]
 
-  const updateDraft = (platform: string, patch: Partial<PlatformDraft>) => {
-    setDrafts((prev) => ({
-      ...prev,
-      [platform]: { ...(prev[platform] || createEmptyDraft(platform)), ...patch },
-    }))
+  const updateDraft = (
+    platform: string,
+    patch: Partial<PlatformDraft>,
+    opts?: { variantOrigin?: VariantOrigin }
+  ) => {
+    setDrafts((prev) => {
+      const cur = prev[platform] || createEmptyDraft(platform)
+      const isContentEdit =
+        patch.text !== undefined ||
+        patch.description !== undefined ||
+        patch.title !== undefined ||
+        patch.hashtags !== undefined ||
+        patch.tags !== undefined ||
+        patch.linkUrl !== undefined ||
+        patch.format !== undefined
+      const resolvedOrigin: VariantOrigin =
+        opts?.variantOrigin ??
+        (isContentEdit ? 'user_edited' : cur.variantOrigin || 'manual')
+      return {
+        ...prev,
+        [platform]: { ...cur, ...patch, variantOrigin: resolvedOrigin },
+      }
+    })
     setValidationBanner([])
+    setValidSubmissionOverride(null)
+  }
+
+  const handleMasterContentChange = (value: string) => {
+    setMasterContent(value)
+    setAiTopic(value)
+    setDrafts((prev) => {
+      const next = { ...prev }
+      for (const plt of Object.keys(next)) {
+        if (next[plt]?.variantOrigin === 'ai_generated' || next[plt]?.variantOrigin === 'approved') {
+          next[plt] = { ...next[plt], variantOrigin: 'stale' }
+        }
+      }
+      return next
+    })
+  }
+
+  const applySharedContentType = (fmt: string) => {
+    setSharedContentType(fmt)
+    if (fmt === 'auto') {
+      setFormatCompatWarnings([])
+      return
+    }
+    const targets = selectedPlatforms.length > 0 ? selectedPlatforms : [activePlatform]
+    const warnings: string[] = []
+    setDrafts((prev) => {
+      const next = { ...prev }
+      for (const plt of targets) {
+        const compat = validateFormatCompatibility(plt, fmt)
+        if (compat.supported) {
+          next[plt] = { ...(next[plt] || createEmptyDraft(plt)), format: fmt }
+        } else if (compat.reason) {
+          warnings.push(compat.reason)
+        }
+      }
+      return next
+    })
+    setFormatCompatWarnings(warnings)
+    if (warnings.length > 0) {
+      toast.warning(`${warnings.length} platform(s) cannot use "${fmt}" — their existing format was kept.`)
+    }
+  }
+
+  const handleSharedMediaSelected = async (files: FileList | null) => {
+    if (!files || files.length === 0) return
+    const incoming: MediaItem[] = []
+    for (const file of Array.from(files)) {
+      const isVideo = file.type.startsWith('video/') || /\.(mp4|mov|webm|mkv|avi)$/i.test(file.name)
+      const isDoc = file.type === 'application/pdf' || /\.pdf$/i.test(file.name)
+      const kind: MediaItem['kind'] = isVideo ? 'video' : isDoc ? 'document' : 'image'
+      incoming.push({
+        id: `shared-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+        file,
+        url: URL.createObjectURL(file),
+        kind,
+        name: file.name,
+        size: file.size,
+      })
+    }
+    if (incoming.length === 0) return
+
+    setSharedMedia(incoming)
+    setMediaAssetId(null)
+
+    const primaryKind = incoming[0].kind
+    const targets = selectedPlatforms.length > 0 ? selectedPlatforms : [activePlatform]
+    const warnings: string[] = []
+    let appliedCount = 0
+
+    setDrafts((prev) => {
+      const next = { ...prev }
+      for (const plt of targets) {
+        const meta = getPlatformMeta(plt)
+        const cur = next[plt] || createEmptyDraft(plt)
+        if (plt === 'youtube' && primaryKind !== 'video') {
+          warnings.push(`YouTube only accepts video files via API ("${incoming[0].name}" was skipped for YouTube).`)
+          continue
+        }
+        if (primaryKind === 'document' && !meta.formats.includes('document')) {
+          warnings.push(`${meta.label} does not support PDF document posts (Supported formats: ${meta.formats.join(', ')}).`)
+          continue
+        }
+        if (primaryKind === 'image' && !meta.formats.some((f) => ['image', 'carousel', 'article'].includes(f))) {
+          warnings.push(`${meta.label} does not support standalone image uploads (Supported: ${meta.formats.join(', ')}).`)
+          continue
+        }
+        const maxSize = primaryKind === 'image' && meta.maxImageBytes ? meta.maxImageBytes : meta.maxMediaBytes
+        if (incoming[0].size && maxSize && incoming[0].size > maxSize) {
+          warnings.push(`"${incoming[0].name}" (${formatBytes(incoming[0].size)}) exceeds ${meta.label}'s limit (${formatBytes(maxSize)}).`)
+          continue
+        }
+        const allowMulti = plt === 'instagram' && (cur.format === 'carousel' || incoming.length > 1)
+        const nextMedia = allowMulti ? incoming.slice(0, 10) : [incoming[0]]
+        let nextFormat = cur.format
+        if (incoming.length > 1 && plt === 'instagram') nextFormat = 'carousel'
+        else if (primaryKind === 'video' && (cur.format === 'text' || cur.format === 'image')) nextFormat = 'video'
+        else if (primaryKind === 'image' && cur.format === 'text') nextFormat = 'image'
+        else if (primaryKind === 'document') nextFormat = 'document'
+        next[plt] = { ...cur, media: nextMedia, format: nextFormat }
+        appliedCount++
+      }
+      return next
+    })
+
+    setFormatCompatWarnings(warnings)
+    if (appliedCount > 0) {
+      toast.success(`Shared asset attached to ${appliedCount} compatible platform(s) — uploaded once at publish time.`)
+    }
+    if (warnings.length > 0) {
+      toast.warning(warnings[0])
+    }
+  }
+
+  const applyAiVariantToPlatform = (plt: string, v: any, forceReplace = false): boolean => {
+    if (!v) return false
+    const meta = getPlatformMeta(plt)
+    const existing = drafts[plt] || createEmptyDraft(plt)
+    const hasManualContent = Boolean(existing.text?.trim() || existing.title?.trim() || existing.description?.trim())
+    if (!forceReplace && existing.variantOrigin === 'user_edited' && hasManualContent) {
+      return false
+    }
+    const resolvedBody = plt === 'youtube'
+      ? (v.description || v.caption || v.text || '')
+      : (v.caption || v.text || v.description || '')
+    const supportsHash = (meta.maxHashtags ?? 0) > 0
+    const resolvedHashtags = supportsHash
+      ? (v.hashtagsText || (Array.isArray(v.hashtags) ? v.hashtags.map((h: string) => `#${String(h).replace(/^#/, '')}`).join(' ') : ''))
+      : ''
+    const supportsTags = Boolean(meta.supports?.tags || meta.maxTagCount)
+    const resolvedTags = supportsTags
+      ? (v.tagsText || (Array.isArray(v.tags) ? v.tags.join(', ') : Array.isArray(v.keywords) ? v.keywords.join(', ') : ''))
+      : ''
+    const supportsLinks = Boolean(meta.supports?.links || existing.format === 'article')
+
+    updateDraft(
+      plt,
+      {
+        text: resolvedBody,
+        ...(plt === 'youtube' ? { description: resolvedBody } : {}),
+        ...(v.title ? { title: v.title } : {}),
+        ...(resolvedHashtags ? { hashtags: resolvedHashtags } : {}),
+        ...(resolvedTags ? { tags: resolvedTags } : {}),
+        ...(masterLinkUrl.trim() && supportsLinks && !existing.linkUrl ? { linkUrl: masterLinkUrl.trim() } : {}),
+        qualityScore: typeof v.validation?.qualityScore === 'number' ? v.validation.qualityScore : undefined,
+        qualityWarnings: Array.isArray(v.validation?.warnings) ? v.validation.warnings : [],
+        qualityRecommendations: Array.isArray(v.validation?.recommendations) ? v.validation.recommendations : [],
+      },
+      { variantOrigin: 'ai_generated' }
+    )
+    return true
+  }
+
+  const generateAllPlatformsAi = async () => {
+    const promptText = (masterContent || aiTopic).trim()
+    if (!promptText) {
+      toast.error('Enter Master Content / Brief before generating all platform variants.')
+      return
+    }
+    const targets = selectedPlatforms.length > 0 ? selectedPlatforms : [activePlatform]
+    setGeneratingAll(true)
+    setAiStatusMessage('Orchestrating Research, SEO & Platform Formatting via centralized AI router…')
+    try {
+      const firstMedia = sharedMedia[0] || drafts[activePlatform]?.media?.[0]
+      const res = await api.post('/ai/generate-all', {
+        masterContent: promptText,
+        platforms: targets,
+        contentType: sharedContentType !== 'auto' ? sharedContentType : drafts[activePlatform]?.format,
+        mediaMeta: firstMedia ? { kind: firstMedia.kind, name: firstMedia.name, size: firstMedia.size } : undefined,
+        keywords: aiKeywords.split(',').map((s) => s.trim()).filter(Boolean),
+        language: aiLanguage,
+        tone: aiTone,
+        objective: aiObjective,
+        cta: aiCta.trim() || undefined,
+        linkUrl: masterLinkUrl.trim() || undefined,
+        includeWebResearch,
+        preferredModel: preferredAiModel !== 'auto' ? preferredAiModel : undefined,
+      })
+
+      const data = res.data || {}
+      const variants = data.variants || {}
+      setAiVariants(variants)
+      setAiCitations(Array.isArray(data.citations) ? data.citations : [])
+      setAiStatusMessage(
+        data.statusMessage ||
+        `Generated via ${data.provider || 'AI router'} (${data.model || 'auto'})${data.fallbackUsed ? ' — automatic fallback used' : ''}`
+      )
+
+      let applied = 0
+      const preserved: string[] = []
+      for (const plt of Object.keys(variants)) {
+        const ok = applyAiVariantToPlatform(plt, variants[plt], false)
+        if (ok) applied++
+        else preserved.push(getPlatformLabel(plt))
+      }
+
+      if (preserved.length > 0) {
+        toast.info(`Generated ${applied} variant(s). Preserved manual edits on: ${preserved.join(', ')} (click "Apply AI" per tab to overwrite).`)
+      } else {
+        toast.success(`Generated tailored content for ${applied} platform(s)!`)
+      }
+    } catch (err: any) {
+      const msg = err?.response?.data?.message || err?.message || 'Multi-platform AI generation failed.'
+      setAiStatusMessage(msg)
+      toast.error(msg)
+    } finally {
+      setGeneratingAll(false)
+    }
+  }
+
+  const regenerateOnePlatform = async (plt: string) => {
+    const promptText = (masterContent || aiTopic || drafts[plt]?.text || '').trim()
+    if (!promptText) {
+      toast.error('Enter Master Content or a post topic first.')
+      return
+    }
+    setRegeneratingPlatform(plt)
+    try {
+      const res = await api.post('/ai/regenerate-platform', {
+        platform: plt,
+        masterContent: promptText,
+        contentType: drafts[plt]?.format,
+        keywords: aiKeywords.split(',').map((s) => s.trim()).filter(Boolean),
+        language: aiLanguage,
+        tone: aiTone,
+        cta: aiCta.trim() || undefined,
+        linkUrl: (drafts[plt]?.linkUrl || masterLinkUrl || '').trim() || undefined,
+        includeWebResearch,
+        preferredModel: preferredAiModel !== 'auto' ? preferredAiModel : undefined,
+      })
+      const variant = res.data?.variant
+      if (!variant) throw new Error('Empty variant returned')
+      setAiVariants((prev) => ({ ...prev, [plt]: variant }))
+      applyAiVariantToPlatform(plt, variant, true)
+      setAiStatusMessage(res.data?.statusMessage || `${getPlatformLabel(plt)} regenerated via ${res.data?.model || 'router'}.`)
+      toast.success(`Regenerated ${getPlatformLabel(plt)} variant!`)
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || `Failed to regenerate ${getPlatformLabel(plt)}.`)
+    } finally {
+      setRegeneratingPlatform(null)
+    }
   }
 
   const togglePublishTarget = (platform: string) => {
@@ -407,6 +759,7 @@ export default function Composer() {
     }
     setExternalMediaUrl('')
     setValidationBanner([])
+    setValidSubmissionOverride(null)
   }
 
   const copyTextToSelected = () => {
@@ -421,8 +774,8 @@ export default function Composer() {
         if (plt === activePlatform) continue
         const target = next[plt] || createEmptyDraft(plt)
         next[plt] = plt === 'youtube'
-          ? { ...target, description: sourceText, text: sourceText }
-          : { ...target, text: sourceText }
+          ? { ...target, description: sourceText, text: sourceText, variantOrigin: 'user_edited' }
+          : { ...target, text: sourceText, variantOrigin: 'user_edited' }
       }
       return next
     })
@@ -575,14 +928,30 @@ export default function Composer() {
 
   const submitAll = async () => {
     const targets = selectedPlatforms.length > 0 ? selectedPlatforms : [activePlatform]
+    await runSubmit(targets)
+  }
+
+  const runSubmit = async (targets: string[]) => {
+    if (targets.length === 0) return
     setPublishResults([])
 
-    // 1. Validate EVERY selected platform first (unless saving as draft)
+    // 1. Validate EVERY selected platform & format compatibility (unless saving as draft)
     if (publishMode !== 'draft') {
       const allErrors: string[] = []
+      const validTargets: string[] = []
       for (const plt of targets) {
         const d = drafts[plt] || createEmptyDraft(plt)
-        allErrors.push(...validateDraft(plt, d))
+        const pltErrs: string[] = []
+        const compat = validateFormatCompatibility(plt, d.format)
+        if (!compat.supported && compat.reason) {
+          pltErrs.push(compat.reason)
+        }
+        pltErrs.push(...validateDraft(plt, d))
+        if (pltErrs.length > 0) {
+          allErrors.push(...pltErrs)
+        } else {
+          validTargets.push(plt)
+        }
       }
       if (publishMode === 'schedule') {
         if (!scheduledFor || !scheduledUtcPreview) {
@@ -593,23 +962,144 @@ export default function Composer() {
       }
       if (allErrors.length > 0) {
         setValidationBanner(allErrors)
+        setValidSubmissionOverride(validTargets.length > 0 && validTargets.length < targets.length ? validTargets : null)
         toast.error(allErrors[0], { description: allErrors.length > 1 ? `+${allErrors.length - 1} more issue(s)` : undefined })
         return
       }
     }
 
     setValidationBanner([])
+    setValidSubmissionOverride(null)
     setPublishing(true)
     const controller = new AbortController()
     abortControllerRef.current = controller
 
     const results: PlatformResult[] = []
+    const uploadedFileCache = new Map<File, { url: string; publicId?: string; fingerprint?: string; kind: MediaItem['kind']; mimeType: string; bytes: number; name: string }>()
+    const uploadedCoverCache = new Map<File, string>()
 
     try {
+      // Single-target YouTube Publish Now with a local video keeps the direct resumable endpoint with recordPost=true (1 post credit)
+      if (targets.length === 1 && targets[0] === 'youtube' && publishMode === 'now') {
+        const draft = drafts.youtube || createEmptyDraft('youtube')
+        const localVideo = draft.media.find((m) => m.file && m.kind === 'video')
+        if (localVideo?.file) {
+          const mergedBody = mergeWithHashtags(draft.description || draft.text, draft.hashtags)
+          const tagList = Array.from(new Set([
+            ...draft.tags.split(',').map((t) => t.trim().replace(/^#/, '')).filter(Boolean),
+            ...selectedCampaignTags,
+          ]))
+          let resolvedCoverUrl = draft.coverUrl.trim() || null
+          if (draft.coverFile) {
+            setUploadStatus({
+              platform: 'youtube',
+              fileName: draft.coverFile.name,
+              progress: { uploadedBytes: 0, totalBytes: draft.coverFile.size, percent: 0, phase: 'preparing' },
+            })
+            const coverUp = await uploadMediaDirectToCloudinary(draft.coverFile, {
+              signal: controller.signal,
+              onProgress: (p) => setUploadStatus({ platform: 'youtube', fileName: draft.coverFile!.name, progress: p }),
+            })
+            resolvedCoverUrl = coverUp.url
+          }
+
+          setUploadStatus({
+            platform: 'youtube',
+            fileName: localVideo.file.name,
+            progress: { uploadedBytes: 0, totalBytes: localVideo.file.size, percent: 0, phase: 'preparing' },
+          })
+          const ytRes = await uploadVideoResumable(
+            localVideo.file,
+            'youtube',
+            {
+              title: draft.title.trim() || localVideo.name.replace(/\.[^.]+$/, ''),
+              description: mergedBody,
+              tags: tagList,
+              categoryId: draft.categoryId || '22',
+              playlistId: draft.playlistId || undefined,
+              privacyStatus: draft.privacyStatus || 'public',
+              selfDeclaredMadeForKids: draft.selfDeclaredMadeForKids,
+              isShort: draft.format === 'short',
+              thumbnailUrl: resolvedCoverUrl || undefined,
+              timezone: timeZone,
+              recordPost: true,
+            },
+            {
+              signal: controller.signal,
+              onProgress: (p) => setUploadStatus({ platform: 'youtube', fileName: localVideo.file!.name, progress: p }),
+            }
+          )
+          const singleRes: PlatformResult = {
+            platform: 'youtube',
+            status: 'published',
+            id: ytRes.externalId,
+            url: ytRes.url,
+            message: ytRes.duplicateFound
+              ? 'Already uploaded (duplicate prevented — existing YouTube video linked).'
+              : `Uploaded to YouTube${ytRes.thumbnailSet ? ' with custom thumbnail' : ''}${ytRes.thumbnailError ? ` (thumbnail warning: ${ytRes.thumbnailError})` : ''}.`,
+          }
+          setPublishResults([singleRes])
+          setDrafts((prev) => ({
+            ...prev,
+            youtube: { ...createEmptyDraft('youtube'), socialAccountId: prev.youtube?.socialAccountId || '' },
+          }))
+          toast.success('Uploaded to YouTube!')
+          return
+        }
+      }
+
+      // Multi-platform OR scheduled/queue/draft OR non-YouTube:
+      // Upload shared files ONCE, register MediaAsset ONCE, build ONE master Post (1 credit total!)
+      const preparedTargets: string[] = []
+      const platformConfigs: Record<string, any> = {}
+      const userEditedVariants: Record<string, any> = {}
+      const approvedPayloads: Record<string, any> = {}
+      let registeredMediaAssetId: string | null = mediaAssetId
+
+      const ensureFileUploadedOnce = async (file: File, kind: MediaItem['kind'], plt: string) => {
+        const cached = uploadedFileCache.get(file)
+        if (cached) return cached
+        setUploadStatus({
+          platform: plt,
+          fileName: file.name,
+          progress: { uploadedBytes: 0, totalBytes: file.size, percent: 0, phase: 'preparing' },
+        })
+        const uploaded = await uploadMediaDirectToCloudinary(file, {
+          signal: controller.signal,
+          onProgress: (p) => setUploadStatus({ platform: plt, fileName: file.name, progress: p }),
+        })
+        const fp = await computeFileFingerprint(file).catch(() => `${file.name}:${file.size}:${file.lastModified}`)
+        const meta = {
+          url: uploaded.url,
+          publicId: uploaded.publicId,
+          fingerprint: fp,
+          kind,
+          mimeType: file.type || (kind === 'video' ? 'video/mp4' : kind === 'document' ? 'application/pdf' : 'image/jpeg'),
+          bytes: uploaded.bytes || file.size,
+          name: file.name,
+        }
+        uploadedFileCache.set(file, meta)
+        if (!registeredMediaAssetId) {
+          const assetRes = await api.post('/media/register-asset', {
+            fingerprint: fp,
+            fileName: file.name,
+            mimeType: meta.mimeType,
+            kind,
+            bytes: meta.bytes,
+            masterUrl: uploaded.url,
+            cloudinaryPublicId: uploaded.publicId,
+          }).catch(() => null)
+          if (assetRes?.data?.asset?._id) {
+            registeredMediaAssetId = assetRes.data.asset._id
+            setMediaAssetId(registeredMediaAssetId)
+          }
+        }
+        return meta
+      }
+
       for (const plt of targets) {
         const draft = drafts[plt] || createEmptyDraft(plt)
         const label = getPlatformLabel(plt)
-
         try {
           const mergedBody = mergeWithHashtags(plt === 'youtube' ? (draft.description || draft.text) : draft.text, draft.hashtags)
           const tagList = Array.from(new Set([
@@ -617,23 +1107,32 @@ export default function Composer() {
             ...selectedCampaignTags,
           ]))
 
-          // Upload cover image if local file provided
+          // Upload cover file once if provided
           let resolvedCoverUrl = draft.coverUrl.trim() || null
           if (draft.coverFile) {
-            setUploadStatus({
-              platform: plt,
-              fileName: draft.coverFile.name,
-              progress: { uploadedBytes: 0, totalBytes: draft.coverFile.size, percent: 0, phase: 'preparing' },
-            })
-            const coverUp = await uploadMediaDirectToCloudinary(draft.coverFile, {
-              signal: controller.signal,
-              onProgress: (p) => setUploadStatus({ platform: plt, fileName: draft.coverFile!.name, progress: p }),
-            })
-            resolvedCoverUrl = coverUp.url
+            const cachedCover = uploadedCoverCache.get(draft.coverFile)
+            if (cachedCover) {
+              resolvedCoverUrl = cachedCover
+            } else {
+              setUploadStatus({
+                platform: plt,
+                fileName: draft.coverFile.name,
+                progress: { uploadedBytes: 0, totalBytes: draft.coverFile.size, percent: 0, phase: 'preparing' },
+              })
+              const coverUp = await uploadMediaDirectToCloudinary(draft.coverFile, {
+                signal: controller.signal,
+                onProgress: (p) => setUploadStatus({ platform: plt, fileName: draft.coverFile!.name, progress: p }),
+              })
+              resolvedCoverUrl = coverUp.url
+              uploadedCoverCache.set(draft.coverFile, coverUp.url)
+            }
           }
 
-          // Special direct chunked resumable upload for YouTube Publish Now with a local video file
+          // Multi-platform immediate YouTube video: upload via resumable endpoint with recordPost:false so master Post still uses only 1 credit
           const localVideo = draft.media.find((m) => m.file && m.kind === 'video')
+          let preUploadedFields: Record<string, any> = {}
+          const resolvedMediaUrls: string[] = []
+
           if (plt === 'youtube' && publishMode === 'now' && localVideo?.file) {
             setUploadStatus({
               platform: 'youtube',
@@ -654,53 +1153,36 @@ export default function Composer() {
                 isShort: draft.format === 'short',
                 thumbnailUrl: resolvedCoverUrl || undefined,
                 timezone: timeZone,
-                recordPost: true,
+                recordPost: false,
               },
               {
                 signal: controller.signal,
                 onProgress: (p) => setUploadStatus({ platform: 'youtube', fileName: localVideo.file!.name, progress: p }),
               }
             )
-            results.push({
-              platform: 'youtube',
-              status: 'published',
-              id: ytRes.externalId,
-              url: ytRes.url,
-              message: ytRes.duplicateFound
-                ? 'Already uploaded (duplicate prevented — existing YouTube video linked).'
-                : `Uploaded to YouTube${ytRes.thumbnailSet ? ' with custom thumbnail' : ''}${ytRes.thumbnailError ? ` (thumbnail warning: ${ytRes.thumbnailError})` : ''}.`,
-            })
-            setDrafts((prev) => ({ ...prev, youtube: { ...createEmptyDraft('youtube'), socialAccountId: prev.youtube?.socialAccountId || '' } }))
-            continue
-          }
-
-          // Upload any local media files directly to Cloudinary (signed upload — bypasses 4.5 MB cap)
-          const resolvedMediaUrls: string[] = []
-          for (const item of draft.media) {
-            if (item.remoteUrl) {
-              resolvedMediaUrls.push(item.remoteUrl)
-            } else if (item.file) {
-              setUploadStatus({
-                platform: plt,
-                fileName: item.file.name,
-                progress: { uploadedBytes: 0, totalBytes: item.file.size, percent: 0, phase: 'preparing' },
-              })
-              const uploaded = await uploadMediaDirectToCloudinary(item.file, {
-                signal: controller.signal,
-                onProgress: (p) => setUploadStatus({ platform: plt, fileName: item.file!.name, progress: p }),
-              })
-              resolvedMediaUrls.push(uploaded.url)
+            preUploadedFields = {
+              preUploadedVideoId: ytRes.externalId,
+              preUploadedVideoUrl: ytRes.url,
+              preUploadedThumbnailSet: ytRes.thumbnailSet,
+              preUploadedDuplicateFound: ytRes.duplicateFound,
+            }
+            if (ytRes.url) resolvedMediaUrls.push(ytRes.url)
+          } else {
+            for (const item of draft.media) {
+              if (item.remoteUrl) {
+                resolvedMediaUrls.push(item.remoteUrl)
+              } else if (item.file) {
+                const up = await ensureFileUploadedOnce(item.file, item.kind, plt)
+                resolvedMediaUrls.push(up.url)
+              }
             }
           }
 
-          setUploadStatus(null)
-
-          const pltPayload = {
+          const configObj = {
             platform: plt,
-            platforms: [plt],
-            content: mergedBody || draft.title || '(Media post)',
             postType: draft.format,
             isShort: plt === 'youtube' && draft.format === 'short',
+            contentText: mergedBody || draft.title || '(Media post)',
             title: draft.title.trim() || null,
             description: plt === 'youtube' ? mergedBody : null,
             tags: tagList,
@@ -717,42 +1199,108 @@ export default function Composer() {
             linkUrl: draft.linkUrl.trim() || null,
             targetId: draft.targetId.trim() || null,
             socialAccountId: draft.socialAccountId || undefined,
-            mediaUrl: resolvedMediaUrls[0] || null,
             mediaUrls: resolvedMediaUrls,
-            timezone: timeZone,
-            scheduledFor: publishMode === 'schedule' ? scheduledUtcPreview : undefined,
-            status: publishMode === 'schedule' ? 'scheduled' : publishMode === 'draft' ? 'draft' : 'queued',
-            platformConfigs: {
-              [plt]: {
-                postType: draft.format,
-                contentText: mergedBody,
-                title: draft.title.trim() || null,
-                description: plt === 'youtube' ? mergedBody : null,
-                tags: tagList,
-                privacyStatus: draft.privacyStatus,
-                categoryId: draft.categoryId,
-                playlistId: draft.playlistId || null,
-                selfDeclaredMadeForKids: draft.selfDeclaredMadeForKids,
-                shareToFeed: draft.shareToFeed,
-                coverUrl: resolvedCoverUrl,
-                coverTimestampMs: draft.coverTimestampMs,
-                disableComment: draft.disableComment,
-                disableDuet: draft.disableDuet,
-                disableStitch: draft.disableStitch,
-                linkUrl: draft.linkUrl.trim() || null,
-                targetId: draft.targetId.trim() || null,
-                socialAccountId: draft.socialAccountId || undefined,
-                mediaUrls: resolvedMediaUrls,
-                mediaUrl: resolvedMediaUrls[0] || null,
-              },
-            },
+            mediaUrl: resolvedMediaUrls[0] || null,
+            variantSource: draft.variantOrigin || 'manual',
+            ...preUploadedFields,
           }
 
-          const createRes = await api.post('/posts', pltPayload)
-          const createdPostId = createRes.data?.post?._id
+          platformConfigs[plt] = configObj
+          if (draft.variantOrigin === 'user_edited') {
+            userEditedVariants[plt] = {
+              text: draft.text,
+              description: draft.description,
+              title: draft.title,
+              hashtags: draft.hashtags,
+              tags: draft.tags,
+              linkUrl: draft.linkUrl,
+            }
+          }
+          approvedPayloads[plt] = {
+            ...configObj,
+            approvedAt: new Date().toISOString(),
+          }
+          preparedTargets.push(plt)
+        } catch (prepErr: any) {
+          results.push({
+            platform: plt,
+            status: 'failed',
+            message: prepErr?.response?.data?.message || prepErr?.message || `Media preparation failed for ${label}.`,
+          })
+        }
+      }
 
-          if (publishMode === 'now' && createdPostId) {
-            const pubRes = await api.post(`/posts/${createdPostId}/publish`)
+      setUploadStatus(null)
+
+      if (preparedTargets.length === 0) {
+        setPublishResults(results)
+        toast.error(results[0]?.message || 'Could not prepare any destination.')
+        return
+      }
+
+      const primaryPlt = preparedTargets[0]
+      const primaryCfg = platformConfigs[primaryPlt]
+      const allMediaUrls = Array.from(new Set(preparedTargets.flatMap((p) => platformConfigs[p]?.mediaUrls || [])))
+
+      const masterPayload = {
+        platform: primaryPlt,
+        platforms: preparedTargets,
+        content: masterContent.trim() || primaryCfg.contentText || primaryCfg.title || '(Media post)',
+        masterContent: masterContent.trim() || undefined,
+        postType: primaryCfg.postType,
+        isShort: primaryCfg.isShort,
+        title: primaryCfg.title,
+        description: primaryCfg.description,
+        tags: primaryCfg.tags,
+        privacyStatus: primaryCfg.privacyStatus,
+        categoryId: primaryCfg.categoryId,
+        playlistId: primaryCfg.playlistId,
+        selfDeclaredMadeForKids: primaryCfg.selfDeclaredMadeForKids,
+        shareToFeed: primaryCfg.shareToFeed,
+        coverUrl: primaryCfg.coverUrl,
+        coverTimestampMs: primaryCfg.coverTimestampMs,
+        disableComment: primaryCfg.disableComment,
+        disableDuet: primaryCfg.disableDuet,
+        disableStitch: primaryCfg.disableStitch,
+        linkUrl: primaryCfg.linkUrl,
+        targetId: primaryCfg.targetId,
+        socialAccountId: primaryCfg.socialAccountId,
+        mediaUrl: allMediaUrls[0] || null,
+        mediaUrls: allMediaUrls,
+        mediaAssetId: registeredMediaAssetId || undefined,
+        aiVariants: Object.keys(aiVariants).length > 0 ? aiVariants : undefined,
+        userEditedVariants: Object.keys(userEditedVariants).length > 0 ? userEditedVariants : undefined,
+        approvedPayloads,
+        platformConfigs,
+        timezone: timeZone,
+        scheduledFor: publishMode === 'schedule' ? scheduledUtcPreview : undefined,
+        status: publishMode === 'schedule' ? 'scheduled' : publishMode === 'draft' ? 'draft' : 'queued',
+      }
+
+      const createRes = await api.post('/posts', masterPayload)
+      const createdPostId = createRes.data?.post?._id
+      const succeededPlatforms: string[] = []
+
+      if (publishMode === 'now' && createdPostId) {
+        const pubRes = await api.post(`/posts/${createdPostId}/publish`)
+        const perPlatform: Array<{ platform: string; status: string; postId?: string; externalId?: string; url?: string; error?: string; message?: string }> =
+          Array.isArray(pubRes.data?.platformResults) ? pubRes.data.platformResults : []
+
+        for (const plt of preparedTargets) {
+          const label = getPlatformLabel(plt)
+          const match = perPlatform.find((r) => normalizePlatformId(r.platform) === plt)
+          if (match) {
+            const ok = match.status === 'published' || match.status === 'accepted' || match.status === 'processing'
+            if (ok) succeededPlatforms.push(plt)
+            results.push({
+              platform: plt,
+              status: ok ? 'published' : 'failed',
+              id: match.postId || match.externalId || null,
+              url: match.url || null,
+              message: match.message || match.error || (ok ? `Published to ${label}.` : `Failed on ${label}.`),
+            })
+          } else {
+            succeededPlatforms.push(plt)
             results.push({
               platform: plt,
               status: 'published',
@@ -760,7 +1308,13 @@ export default function Composer() {
               url: pubRes.data?.url || null,
               message: pubRes.data?.message || `Published to ${label}.`,
             })
-          } else if (publishMode === 'schedule') {
+          }
+        }
+      } else {
+        for (const plt of preparedTargets) {
+          const label = getPlatformLabel(plt)
+          succeededPlatforms.push(plt)
+          if (publishMode === 'schedule') {
             results.push({
               platform: plt,
               status: 'scheduled',
@@ -768,34 +1322,32 @@ export default function Composer() {
               message: `Scheduled for ${formatInTimeZone(scheduledUtcPreview, timeZone)} (${timeZone}).`,
             })
           } else if (publishMode === 'draft') {
-            results.push({ platform: plt, status: 'draft', id: createdPostId, message: `Saved as ${label} draft.` })
+            results.push({ platform: plt, status: 'draft', id: createdPostId, message: `Saved in master draft (${label}).` })
           } else {
-            results.push({ platform: plt, status: 'queued', id: createdPostId, message: `Added to ${label} queue.` })
+            results.push({ platform: plt, status: 'queued', id: createdPostId, message: `Added to ${label} queue (1 post credit).` })
           }
+        }
+      }
 
-          // Clear ONLY the draft that succeeded (preserve failed platform drafts!)
-          setDrafts((prev) => ({
-            ...prev,
-            [plt]: {
+      if (succeededPlatforms.length > 0) {
+        setDrafts((prev) => {
+          const next = { ...prev }
+          for (const plt of succeededPlatforms) {
+            next[plt] = {
               ...createEmptyDraft(plt),
               socialAccountId: prev[plt]?.socialAccountId || '',
               targetId: plt === 'facebook' ? (prev.facebook?.targetId || '') : '',
-            },
-          }))
-        } catch (err: any) {
-          results.push({
-            platform: plt,
-            status: 'failed',
-            message: err?.response?.data?.message || err?.message || `Failed to submit to ${label}.`,
-          })
-        }
+            }
+          }
+          return next
+        })
       }
 
       setPublishResults(results)
       const okCount = results.filter((r) => r.status !== 'failed').length
       const failCount = results.filter((r) => r.status === 'failed').length
       if (okCount > 0 && failCount === 0) {
-        toast.success(`Completed for ${okCount} platform${okCount > 1 ? 's' : ''}!`)
+        toast.success(`Completed for ${okCount} platform${okCount > 1 ? 's' : ''} (1 master post credit used)!`)
       } else if (okCount > 0 && failCount > 0) {
         toast.warning(`${okCount} succeeded, ${failCount} failed. Failed drafts were preserved.`)
       } else {
@@ -833,22 +1385,259 @@ export default function Composer() {
         </div>
       </div>
 
+      {/* Unified Master Studio Hub: Write Once, Upload Once, Generate All Platforms */}
+      <Card className="border bg-card shadow-sm">
+        <CardHeader className="pb-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <CardTitle className="text-sm flex items-center gap-1.5">
+                <Wand2 className="h-4 w-4 text-primary" />
+                Unified Master Brief &amp; Shared Media Hub
+              </CardTitle>
+              <CardDescription className="text-xs">
+                Write your core idea once and attach shared media once. Click Generate All Platform Content to create tailored SEO variants — manual edits per platform are never overwritten silently.
+              </CardDescription>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {aiOptions && aiOptions.length > 0 && (
+                <Select value={preferredAiModel} onValueChange={setPreferredAiModel}>
+                  <SelectTrigger className="h-8 text-xs w-44 bg-background">
+                    <SelectValue placeholder="Model: Auto Router" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="auto">Auto Router (Free-first)</SelectItem>
+                    {aiOptions.slice(0, 20).map((m) => (
+                      <SelectItem key={`${m.providerId}:${m.id}`} value={m.id}>
+                        {m.displayName || m.id} ({m.providerId})
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
+              <Button
+                type="button"
+                size="sm"
+                className="h-8 text-xs gap-1.5 font-semibold"
+                onClick={generateAllPlatformsAi}
+                disabled={generatingAll}
+              >
+                {generatingAll ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
+                Generate All Platform Content
+              </Button>
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <div className="grid gap-3 lg:grid-cols-[minmax(0,1.5fr)_minmax(280px,1fr)]">
+            <div className="space-y-2.5">
+              <div className="space-y-1">
+                <Label className="text-xs">Master Content / Core Idea (Source Brief)</Label>
+                <Textarea
+                  rows={3}
+                  value={masterContent}
+                  onChange={(e) => handleMasterContentChange(e.target.value)}
+                  placeholder="Describe your announcement, product update, story, or key message once…"
+                  className="text-sm bg-background resize-y"
+                />
+              </div>
+              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="space-y-1">
+                  <Label className="text-[11px]">Content Type</Label>
+                  <Select value={sharedContentType} onValueChange={applySharedContentType}>
+                    <SelectTrigger className="h-8 text-xs bg-background"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="auto">Platform Default</SelectItem>
+                      <SelectItem value="text">Text</SelectItem>
+                      <SelectItem value="image">Image</SelectItem>
+                      <SelectItem value="video">Video</SelectItem>
+                      <SelectItem value="reel">Reel</SelectItem>
+                      <SelectItem value="short">YouTube Short</SelectItem>
+                      <SelectItem value="carousel">Carousel</SelectItem>
+                      <SelectItem value="document">Document (PDF)</SelectItem>
+                      <SelectItem value="article">Article / Link</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-[11px]">Target Keywords</Label>
+                  <Input
+                    value={aiKeywords}
+                    onChange={(e) => setAiKeywords(e.target.value)}
+                    placeholder="saas, ai workflow, marketing"
+                    className="h-8 text-xs bg-background"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-[11px]">Tone &amp; Language</Label>
+                  <div className="flex gap-1.5">
+                    <Select value={aiTone} onValueChange={setAiTone}>
+                      <SelectTrigger className="h-8 text-xs bg-background"><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="Professional">Professional</SelectItem>
+                        <SelectItem value="Educational">Educational</SelectItem>
+                        <SelectItem value="Conversational">Conversational</SelectItem>
+                        <SelectItem value="Persuasive">Persuasive</SelectItem>
+                        <SelectItem value="Storytelling">Storytelling</SelectItem>
+                      </SelectContent>
+                    </Select>
+                    <Input
+                      value={aiLanguage}
+                      onChange={(e) => setAiLanguage(e.target.value)}
+                      placeholder="English"
+                      className="h-8 text-xs w-24 bg-background"
+                    />
+                  </div>
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-[11px]">CTA / Objective</Label>
+                  <Input
+                    value={aiCta}
+                    onChange={(e) => setAiCta(e.target.value)}
+                    placeholder="e.g. Try Cortex AI free"
+                    className="h-8 text-xs bg-background"
+                  />
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-4 pt-0.5 text-xs">
+                <div className="flex items-center gap-2 flex-1 min-w-[200px]">
+                  <LinkIcon className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+                  <Input
+                    value={masterLinkUrl}
+                    onChange={(e) => setMasterLinkUrl(e.target.value)}
+                    placeholder="Optional shared link URL (applied to link-capable platforms)"
+                    className="h-7 text-xs bg-background"
+                  />
+                </div>
+                <label className="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground cursor-pointer select-none">
+                  <Checkbox
+                    checked={includeWebResearch}
+                    onCheckedChange={(v) => setIncludeWebResearch(Boolean(v))}
+                  />
+                  Include live web research (Tavily)
+                </label>
+              </div>
+            </div>
+
+            {/* Shared One-Click Asset Dropzone */}
+            <div className="rounded-lg border border-dashed border-border bg-muted/20 p-3 flex flex-col justify-between gap-2.5">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <p className="text-xs font-semibold text-foreground">Shared Master Media</p>
+                  <p className="text-[11px] text-muted-foreground">
+                    Upload once to distribute across all compatible selected platforms.
+                  </p>
+                </div>
+                <Button type="button" size="sm" variant="outline" className="h-7 text-xs gap-1 shrink-0" onClick={() => sharedMediaInputRef.current?.click()}>
+                  <Upload className="h-3.5 w-3.5" />
+                  Select Asset
+                </Button>
+                <input
+                  ref={sharedMediaInputRef}
+                  type="file"
+                  multiple
+                  className="hidden"
+                  accept="image/*,video/*,application/pdf"
+                  onChange={(e) => {
+                    handleSharedMediaSelected(e.target.files)
+                    e.target.value = ''
+                  }}
+                />
+              </div>
+
+              {sharedMedia.length > 0 ? (
+                <div className="space-y-1.5">
+                  {sharedMedia.slice(0, 3).map((item) => (
+                    <div key={item.id} className="flex items-center gap-2 rounded-md border bg-background px-2 py-1.5 text-xs">
+                      {item.kind === 'image' ? (
+                        <img src={item.url} alt={item.name} className="h-8 w-8 rounded object-cover shrink-0 border" />
+                      ) : item.kind === 'video' ? (
+                        <div className="h-8 w-8 rounded bg-black text-white flex items-center justify-center shrink-0"><Video className="h-4 w-4" /></div>
+                      ) : (
+                        <div className="h-8 w-8 rounded bg-sky-500/15 text-sky-600 flex items-center justify-center shrink-0"><FileText className="h-4 w-4" /></div>
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <p className="font-medium truncate">{item.name}</p>
+                        <p className="text-[10px] text-muted-foreground capitalize">{item.kind}{item.size ? ` · ${formatBytes(item.size)}` : ''}</p>
+                      </div>
+                    </div>
+                  ))}
+                  {sharedMedia.length > 3 && (
+                    <p className="text-[10px] text-muted-foreground">+{sharedMedia.length - 3} more file(s) attached</p>
+                  )}
+                </div>
+              ) : (
+                <div className="text-[11px] text-muted-foreground rounded-md border border-border/50 bg-background/60 px-2.5 py-3 text-center">
+                  No shared asset yet — or attach platform-specific media below.
+                </div>
+              )}
+
+              {aiStatusMessage && (
+                <p className="text-[11px] text-muted-foreground bg-muted/60 rounded px-2 py-1.5 border border-border/50">
+                  {aiStatusMessage}
+                </p>
+              )}
+              {aiCitations.length > 0 && (
+                <div className="text-[10px] text-muted-foreground space-y-0.5">
+                  <span className="font-semibold">Research Sources:</span>
+                  {aiCitations.slice(0, 3).map((c, idx) => (
+                    <a key={idx} href={c.url} target="_blank" rel="noreferrer" className="block truncate underline text-primary">
+                      {c.title || c.url}
+                    </a>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {formatCompatWarnings.length > 0 && (
+            <div className="rounded-lg border border-amber-300/70 bg-amber-50/80 dark:border-amber-500/30 dark:bg-amber-950/30 px-3 py-2 text-xs text-amber-900 dark:text-amber-200 space-y-1">
+              <p className="font-semibold flex items-center gap-1.5">
+                <AlertTriangle className="h-3.5 w-3.5" />
+                Platform Capability Notice
+              </p>
+              <ul className="list-disc pl-5 space-y-0.5 text-[11px]">
+                {formatCompatWarnings.map((w, idx) => <li key={idx}>{w}</li>)}
+              </ul>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
       {/* Step 1: Unified Platform Selector (Radio active tab + multi-publish checkboxes) */}
       <Card className="border bg-card">
         <CardHeader className="pb-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <CardTitle className="text-sm">1. Select Platform &amp; Configure Destinations</CardTitle>
+              <CardTitle className="text-sm">
+                1. Select Platform &amp; Configure Destinations ({availablePlatformUniverse.length} Registered Adapters)
+              </CardTitle>
               <CardDescription className="text-xs">
-                Click a platform card to edit its dedicated fields &amp; preview. Use the checkbox to include/exclude it from publishing.
+                All connected platforms appear automatically. Click a card to edit fields &amp; preview; check destinations to include in this 1-credit post.
               </CardDescription>
             </div>
-            {selectedPlatforms.length > 1 && (
-              <Button type="button" variant="outline" size="sm" className="h-7 text-xs gap-1.5" onClick={copyTextToSelected}>
-                <Copy className="h-3 w-3" />
-                Copy Text to All Selected ({selectedPlatforms.length})
+            <div className="flex flex-wrap items-center gap-2">
+              <Input
+                value={platformPickerSearch}
+                onChange={(e) => setPlatformPickerSearch(e.target.value)}
+                placeholder="Search 32+ platforms…"
+                className="h-7 w-40 text-xs bg-background"
+              />
+              <Button
+                type="button"
+                variant={showAllPlatforms ? 'default' : 'outline'}
+                size="sm"
+                className="h-7 text-xs"
+                onClick={() => setShowAllPlatforms((s) => !s)}
+              >
+                {showAllPlatforms ? 'Show Connected + Core' : `Show All (${availablePlatformUniverse.length})`}
               </Button>
-            )}
+              {selectedPlatforms.length > 1 && (
+                <Button type="button" variant="outline" size="sm" className="h-7 text-xs gap-1.5" onClick={copyTextToSelected}>
+                  <Copy className="h-3 w-3" />
+                  Copy Text to Selected ({selectedPlatforms.length})
+                </Button>
+              )}
+            </div>
           </div>
         </CardHeader>
         <CardContent>
@@ -916,11 +1705,24 @@ export default function Composer() {
 
       {/* Validation Errors Banner */}
       {validationBanner.length > 0 && (
-        <div className="rounded-xl border border-red-300 bg-red-50/90 dark:border-red-500/40 dark:bg-red-950/35 p-3.5 space-y-1">
-          <p className="text-xs font-semibold text-red-800 dark:text-red-300 flex items-center gap-1.5">
-            <AlertCircle className="h-4 w-4" />
-            Please fix these issues before publishing:
-          </p>
+        <div className="rounded-xl border border-red-300 bg-red-50/90 dark:border-red-500/40 dark:bg-red-950/35 p-3.5 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs font-semibold text-red-800 dark:text-red-300 flex items-center gap-1.5">
+              <AlertCircle className="h-4 w-4" />
+              Please fix these issues before publishing:
+            </p>
+            {validSubmissionOverride && validSubmissionOverride.length > 0 && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-7 text-xs border-red-400 bg-background hover:bg-red-100/60 dark:hover:bg-red-900/30"
+                onClick={() => runSubmit(validSubmissionOverride)}
+              >
+                Skip Invalid &amp; Submit {validSubmissionOverride.map(getPlatformLabel).join(', ')}
+              </Button>
+            )}
+          </div>
           <ul className="list-disc pl-5 text-xs text-red-700 dark:text-red-300 space-y-0.5">
             {validationBanner.map((e, idx) => <li key={idx}>{e}</li>)}
           </ul>
@@ -972,16 +1774,75 @@ export default function Composer() {
                     <PlatformIcon platform={activePlatform} className="h-4 w-4" />
                   </div>
                   <div>
-                    <CardTitle className="text-base">{activeMeta.label} Configuration</CardTitle>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <CardTitle className="text-base">{activeMeta.label} Configuration</CardTitle>
+                      {activeDraft.variantOrigin && activeDraft.variantOrigin !== 'manual' && (
+                        <Badge
+                          variant={activeDraft.variantOrigin === 'stale' ? 'destructive' : 'secondary'}
+                          className="text-[10px] px-1.5 py-0"
+                        >
+                          {activeDraft.variantOrigin === 'ai_generated'
+                            ? 'AI Variant'
+                            : activeDraft.variantOrigin === 'user_edited'
+                              ? 'User Edited'
+                              : activeDraft.variantOrigin === 'approved'
+                                ? 'Approved'
+                                : 'Outdated'}
+                        </Badge>
+                      )}
+                      {typeof activeDraft.qualityScore === 'number' && (
+                        <Badge variant="outline" className="text-[10px] px-1.5 py-0 gap-1">
+                          <ShieldCheck className="h-3 w-3 text-emerald-600" />
+                          SEO/QA {activeDraft.qualityScore}/100
+                        </Badge>
+                      )}
+                    </div>
                     <CardDescription className="text-xs">{activeMeta.description}</CardDescription>
                   </div>
                 </div>
-                {!accounts.some((a) => normalizePlatformId(a.platform) === activePlatform) && (
-                  <Button asChild size="sm" variant="outline" className="h-7 text-xs">
-                    <Link to="/dashboard/connect">Connect {activeMeta.label}</Link>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {aiVariants[activePlatform] && activeDraft.variantOrigin === 'user_edited' && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      className="h-7 text-xs gap-1"
+                      onClick={() => {
+                        applyAiVariantToPlatform(activePlatform, aiVariants[activePlatform], true)
+                        toast.success(`Applied latest AI variant to ${activeMeta.label}`)
+                      }}
+                    >
+                      Apply Latest AI
+                    </Button>
+                  )}
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-7 text-xs gap-1"
+                    disabled={regeneratingPlatform === activePlatform}
+                    onClick={() => regenerateOnePlatform(activePlatform)}
+                  >
+                    {regeneratingPlatform === activePlatform
+                      ? <Loader2 className="h-3 w-3 animate-spin" />
+                      : <RefreshCw className="h-3 w-3" />}
+                    Regenerate {activeMeta.label}
                   </Button>
-                )}
+                  {!accounts.some((a) => normalizePlatformId(a.platform) === activePlatform) && (
+                    <Button asChild size="sm" variant="outline" className="h-7 text-xs">
+                      <Link to="/dashboard/connect">Connect {activeMeta.label}</Link>
+                    </Button>
+                  )}
+                </div>
               </div>
+              {(activeDraft.variantOrigin === 'stale' || (activeDraft.qualityWarnings?.length || 0) > 0) && (
+                <div className="mt-2 rounded-md border border-amber-300/60 bg-amber-50/70 dark:border-amber-500/30 dark:bg-amber-950/25 px-2.5 py-1.5 text-[11px] text-amber-900 dark:text-amber-200 space-y-0.5">
+                  {activeDraft.variantOrigin === 'stale' && (
+                    <p>Master Content changed after this AI variant was generated. Click Regenerate {activeMeta.label} if you want to refresh it.</p>
+                  )}
+                  {activeDraft.qualityWarnings?.map((w, i) => <p key={i}>• {w}</p>)}
+                </div>
+              )}
 
               {/* Format Switcher for Active Platform */}
               <div className="flex flex-wrap gap-1.5 pt-3">
@@ -1028,10 +1889,10 @@ export default function Composer() {
                 </div>
               )}
 
-              {activePlatform === 'instagram' && activeAccounts.length > 0 && (
+              {activePlatform !== 'facebook' && activeAccounts.length > 0 && (
                 <div className="space-y-1.5">
-                  <Label className="text-xs">Instagram Account</Label>
-                  <Select value={activeDraft.socialAccountId || activeAccounts[0]._id} onValueChange={(v) => updateDraft('instagram', { socialAccountId: v })}>
+                  <Label className="text-xs">{activeMeta.label} Account</Label>
+                  <Select value={activeDraft.socialAccountId || activeAccounts[0]._id} onValueChange={(v) => updateDraft(activePlatform, { socialAccountId: v })}>
                     <SelectTrigger className="h-9 text-xs bg-background"><SelectValue /></SelectTrigger>
                     <SelectContent>
                       {activeAccounts.map((acc) => (
@@ -1049,6 +1910,20 @@ export default function Composer() {
                     value={activeDraft.targetId}
                     onChange={(e) => updateDraft('linkedin', { targetId: e.target.value })}
                     placeholder="Leave blank for personal profile, or e.g. urn:li:organization:123456"
+                    className="h-9 text-xs bg-background"
+                  />
+                </div>
+              )}
+
+              {!['facebook', 'linkedin'].includes(activePlatform) && (activeMeta.targetIdLabel || activeMeta.supports?.targetId) && (
+                <div className="space-y-1.5">
+                  <Label className="text-xs">
+                    {activeMeta.targetIdLabel || 'Target Destination ID'} {activeMeta.targetIdRequired ? '(Required)' : '(Optional)'}
+                  </Label>
+                  <Input
+                    value={activeDraft.targetId}
+                    onChange={(e) => updateDraft(activePlatform, { targetId: e.target.value })}
+                    placeholder={activeMeta.targetIdPlaceholder || 'Enter subreddit, board ID, channel ID, or blog ID'}
                     className="h-9 text-xs bg-background"
                   />
                 </div>
@@ -1113,12 +1988,12 @@ export default function Composer() {
                 </div>
               </div>
 
-              {/* Title Field (YouTube, TikTok Photo, LinkedIn Document/Article) */}
-              {(activePlatform === 'youtube' || (activePlatform === 'linkedin' && ['document', 'article', 'video'].includes(activeDraft.format)) || activeDraft.format === 'article' || (activePlatform === 'tiktok' && activeDraft.format === 'image')) && (
+              {/* Title Field (YouTube, LinkedIn docs/articles, Reddit, Pinterest, Blogs, Newsletters, Dribbble, TikTok Photo) */}
+              {(activeMeta.supports?.title || Boolean(activeMeta.maxTitleChars) || activeDraft.format === 'article' || (activePlatform === 'tiktok' && activeDraft.format === 'image')) && (
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between">
                     <Label className="text-xs">
-                      {activePlatform === 'youtube' ? 'Video Title (Required, SEO-friendly)' : 'Title'}
+                      {activePlatform === 'youtube' ? 'Video Title (Required, SEO-friendly)' : `${activeMeta.label} Title / Headline`}
                     </Label>
                     {activeMeta.maxTitleChars && (
                       <span className={cn('text-[11px] font-mono', activeDraft.title.length > activeMeta.maxTitleChars ? 'text-destructive font-semibold' : 'text-muted-foreground')}>
@@ -1129,7 +2004,7 @@ export default function Composer() {
                   <Input
                     value={activeDraft.title}
                     onChange={(e) => updateDraft(activePlatform, { title: e.target.value })}
-                    placeholder={activePlatform === 'youtube' ? 'e.g. How to Automate Social Media Workflows in 2026' : 'Enter a clear, compelling title…'}
+                    placeholder={activePlatform === 'youtube' ? 'e.g. How to Automate Social Media Workflows in 2026' : `Enter compelling ${activeMeta.label} headline…`}
                     className="h-9 text-sm bg-background"
                   />
                 </div>
@@ -1143,14 +2018,16 @@ export default function Composer() {
                       ? 'SEO Description'
                       : activePlatform === 'instagram' || activePlatform === 'tiktok'
                         ? 'Caption'
-                        : 'Post Text'}
+                        : activeMeta.supports?.markdown
+                          ? 'Article / Campaign Markdown Body'
+                          : 'Post Text'}
                   </Label>
                   <span className={cn('text-[11px] font-mono', overLimit ? 'text-destructive font-semibold' : 'text-muted-foreground')}>
                     {mergedCounterLen.toLocaleString()} / {activeMeta.maxTextChars.toLocaleString()} chars
                   </span>
                 </div>
                 <Textarea
-                  rows={activePlatform === 'youtube' ? 6 : 5}
+                  rows={activePlatform === 'youtube' || activeMeta.supports?.markdown ? 6 : 5}
                   value={activePlatform === 'youtube' ? (activeDraft.description || activeDraft.text) : activeDraft.text}
                   onChange={(e) => updateDraft(
                     activePlatform,
@@ -1165,21 +2042,36 @@ export default function Composer() {
                 />
               </div>
 
-              {/* Hashtags */}
-              <div className="space-y-1.5">
-                <Label className="text-xs">Hashtags (kept separate so copy stays clean)</Label>
-                <Input
-                  value={activeDraft.hashtags}
-                  onChange={(e) => updateDraft(activePlatform, { hashtags: e.target.value })}
-                  placeholder="#marketing #automation #contentcreator"
-                  className="h-9 text-xs bg-background"
-                />
-              </div>
-
-              {/* Link / Article URL */}
-              {(activeDraft.format === 'article' || ['facebook', 'linkedin'].includes(activePlatform)) && (
+              {/* Topic Tags (Blogs, Pinterest, Dribbble, Newsletters, etc. when not YouTube inline block) */}
+              {activePlatform !== 'youtube' && (activeMeta.supports?.tags || Boolean(activeMeta.maxTagCount)) && (
                 <div className="space-y-1.5">
-                  <Label className="text-xs">Link / Article URL {activeDraft.format === 'article' ? '(Required)' : '(Optional)'}</Label>
+                  <Label className="text-xs">Topic Tags (comma-separated{activeMeta.maxTagCount ? `, up to ${activeMeta.maxTagCount}` : ''})</Label>
+                  <Input
+                    value={activeDraft.tags}
+                    onChange={(e) => updateDraft(activePlatform, { tags: e.target.value })}
+                    placeholder="saas, automation, engineering"
+                    className="h-9 text-xs bg-background"
+                  />
+                </div>
+              )}
+
+              {/* Hashtags (only for hashtag-capable platforms) */}
+              {(activeMeta.maxHashtags > 0 || activeMeta.supports?.hashtags) && (
+                <div className="space-y-1.5">
+                  <Label className="text-xs">Hashtags (kept separate so copy stays clean)</Label>
+                  <Input
+                    value={activeDraft.hashtags}
+                    onChange={(e) => updateDraft(activePlatform, { hashtags: e.target.value })}
+                    placeholder="#marketing #automation #contentcreator"
+                    className="h-9 text-xs bg-background"
+                  />
+                </div>
+              )}
+
+              {/* Link / Article / Canonical URL */}
+              {(activeDraft.format === 'article' || activeMeta.supports?.links || ['facebook', 'linkedin'].includes(activePlatform)) && (
+                <div className="space-y-1.5">
+                  <Label className="text-xs">Link / Canonical URL {activeDraft.format === 'article' ? '(Recommended/Required)' : '(Optional)'}</Label>
                   <Input
                     value={activeDraft.linkUrl}
                     onChange={(e) => updateDraft(activePlatform, { linkUrl: e.target.value })}
@@ -1200,6 +2092,9 @@ export default function Composer() {
                       {activePlatform === 'youtube'
                         ? 'Uses chunked resumable YouTube upload (2 MB chunks with auto-resume & exponential backoff, up to 2 GB).'
                         : `Direct signed upload bypasses server limits (up to ${formatBytes(activeMeta.maxMediaBytes)}).`}
+                      {PLATFORM_CAPABILITY_MATRIX_INFO[activePlatform]?.aspectRatios && (
+                        <> Recommended ratios: {Object.entries(PLATFORM_CAPABILITY_MATRIX_INFO[activePlatform].aspectRatios).map(([k, v]) => `${k}: ${v}`).join(' · ')}.</>
+                      )}
                     </p>
                   </div>
                   <div className="flex flex-wrap gap-1.5">
@@ -1345,7 +2240,10 @@ export default function Composer() {
                       type="file"
                       className="hidden"
                       accept="image/jpeg,image/png,image/webp"
-                      onChange={(e) => handleCoverFile(e.target.files?.[0] || null)}
+                      onChange={(e) => {
+                        handleCoverFile(e.target.files?.[0] || null)
+                        e.target.value = ''
+                      }}
                     />
                     <Input
                       value={activeDraft.coverUrl}

@@ -21,7 +21,7 @@ import { Separator } from '@/components/ui/separator'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { Loader2, Save, AlertTriangle, Copy, Check, Sun, Moon, Globe, LocateFixed } from 'lucide-react'
+import { Loader2, Save, AlertTriangle, Copy, Check, Sun, Moon, Globe, LocateFixed, Sparkles } from 'lucide-react'
 import { toast } from 'sonner'
 
 interface Prefs {
@@ -34,6 +34,20 @@ interface Prefs {
   sendFailureEmails: boolean
   webhookUrl?: string
   n8nWebhookUrl?: string
+  preferredAiModel?: string
+  preferredAiProvider?: string
+  aiQualityMode?: string
+  aiOutputLength?: string
+  aiLanguage?: string
+  allowAiFallback?: boolean
+  contentTone?: string
+}
+
+interface AiModelOption {
+  id: string
+  providerId: string
+  displayName: string
+  isDefault?: boolean
 }
 
 export default function Settings() {
@@ -61,6 +75,7 @@ export default function Settings() {
     sendFailureEmails: true,
   })
   const [loading, setLoading] = useState(true)
+  const [aiModels, setAiModels] = useState<AiModelOption[]>([])
   const [saving, setSaving] = useState(false)
   const [copied, setCopied] = useState(false)
 
@@ -83,11 +98,22 @@ export default function Settings() {
           ...p,
           ...data,
           timezone: resolvedTz,
+          preferredAiModel: data.preferredAiModel || 'auto',
+          aiQualityMode: data.aiQualityMode || 'free_first',
+          aiOutputLength: data.aiOutputLength || 'medium',
+          aiLanguage: data.aiLanguage || 'English',
+          allowAiFallback: data.allowAiFallback !== false,
+          contentTone: data.contentTone || 'Professional',
         }))
         if (resolvedTz) setStoredPreferredTimeZone(resolvedTz)
       })
       .catch(() => toast.error('Failed to load workspace settings'))
       .finally(() => setLoading(false))
+    api.get('/ai/options')
+      .then((res) => {
+        if (Array.isArray(res.data?.models)) setAiModels(res.data.models)
+      })
+      .catch(() => {})
   }, [detectedTz])
 
   const filteredTimeZones = useMemo(() => {
@@ -112,6 +138,13 @@ export default function Settings() {
         sendSuccessEmails: prefs.sendSuccessEmails,
         sendFailureEmails: prefs.sendFailureEmails,
         webhookUrl: prefs.webhookUrl || '',
+        preferredAiModel: prefs.preferredAiModel || 'auto',
+        preferredAiProvider: prefs.preferredAiProvider || '',
+        aiQualityMode: prefs.aiQualityMode || 'free_first',
+        aiOutputLength: prefs.aiOutputLength || 'medium',
+        aiLanguage: prefs.aiLanguage || 'English',
+        allowAiFallback: prefs.allowAiFallback !== false,
+        contentTone: prefs.contentTone || 'Professional',
       }
       await Promise.all([
         api.put('/preferences', payload),
@@ -300,6 +333,117 @@ export default function Settings() {
                   <p className="text-xs text-muted-foreground">Receive immediate alerts if a token expires or upload fails.</p>
                 </div>
                 <Switch checked={prefs.sendFailureEmails} onCheckedChange={(v) => setPrefs({ ...prefs, sendFailureEmails: v })} />
+              </div>
+            </>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* AI Content & Quality Preferences */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base flex items-center gap-2">
+            <Sparkles className="h-4 w-4 text-primary" /> AI Generation &amp; Model Preferences
+          </CardTitle>
+          <CardDescription>
+            Choose how Cortex AI routes requests across configured models, default tone, language, and length.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {!loading && (
+            <>
+              <div className="grid sm:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <Label className="text-xs">Preferred Model</Label>
+                  <Select
+                    value={prefs.preferredAiModel || 'auto'}
+                    onValueChange={(v) => {
+                      const found = aiModels.find((m) => m.id === v)
+                      setPrefs((p) => ({
+                        ...p,
+                        preferredAiModel: v,
+                        preferredAiProvider: v === 'auto' ? '' : (found?.providerId || ''),
+                      }))
+                    }}
+                  >
+                    <SelectTrigger className="h-9 text-xs bg-background"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="auto">Automatic Smart Router (Recommended)</SelectItem>
+                      {aiModels.map((m) => (
+                        <SelectItem key={`${m.providerId}:${m.id}`} value={m.id}>
+                          {m.displayName || m.id}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-1.5">
+                  <Label className="text-xs">Routing Priority</Label>
+                  <Select
+                    value={prefs.aiQualityMode || 'free_first'}
+                    onValueChange={(v) => setPrefs((p) => ({ ...p, aiQualityMode: v }))}
+                  >
+                    <SelectTrigger className="h-9 text-xs bg-background"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="free_first">Balanced / Cost-Safe (Default)</SelectItem>
+                      <SelectItem value="quality_first">Highest Quality Eligible Model</SelectItem>
+                      <SelectItem value="lowest_latency">Fastest Response Latency</SelectItem>
+                      <SelectItem value="highest_reliability">Highest Uptime &amp; Reliability</SelectItem>
+                      <SelectItem value="user_selected">Strict Preferred Model</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-1.5">
+                  <Label className="text-xs">Default Output Length</Label>
+                  <Select
+                    value={prefs.aiOutputLength || 'medium'}
+                    onValueChange={(v) => setPrefs((p) => ({ ...p, aiOutputLength: v }))}
+                  >
+                    <SelectTrigger className="h-9 text-xs bg-background"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="short">Concise / Short</SelectItem>
+                      <SelectItem value="medium">Balanced / Standard</SelectItem>
+                      <SelectItem value="long">Detailed / In-Depth</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-1.5">
+                  <Label className="text-xs">Default Tone &amp; Language</Label>
+                  <div className="flex gap-2">
+                    <Select
+                      value={prefs.contentTone || 'Professional'}
+                      onValueChange={(v) => setPrefs((p) => ({ ...p, contentTone: v }))}
+                    >
+                      <SelectTrigger className="h-9 text-xs bg-background flex-1"><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="Professional">Professional</SelectItem>
+                        <SelectItem value="Educational">Educational</SelectItem>
+                        <SelectItem value="Conversational">Conversational</SelectItem>
+                        <SelectItem value="Persuasive">Persuasive</SelectItem>
+                        <SelectItem value="Storytelling">Storytelling</SelectItem>
+                      </SelectContent>
+                    </Select>
+                    <Input
+                      value={prefs.aiLanguage || 'English'}
+                      onChange={(e) => setPrefs((p) => ({ ...p, aiLanguage: e.target.value }))}
+                      placeholder="English"
+                      className="h-9 text-xs w-28"
+                    />
+                  </div>
+                </div>
+              </div>
+              <Separator />
+              <div className="flex items-center justify-between gap-4">
+                <div>
+                  <Label className="text-sm">Automatic Provider Fallback</Label>
+                  <p className="text-xs text-muted-foreground">
+                    Automatically switch to an equivalent eligible model if your selected model hits a temporary rate limit.
+                  </p>
+                </div>
+                <Switch
+                  checked={prefs.allowAiFallback !== false}
+                  onCheckedChange={(v) => setPrefs((p) => ({ ...p, allowAiFallback: v }))}
+                />
               </div>
             </>
           )}

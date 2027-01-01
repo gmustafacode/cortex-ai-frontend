@@ -44,10 +44,14 @@ export default function AdCampaigns() {
   const [providerFilter, setProviderFilter] = useState('all')
   const [search, setSearch] = useState('')
 
-  // Launch confirmation modal
+  // Launch confirmation & bulk/edit state
   const [launchTarget, setLaunchTarget] = useState<any>(null)
   const [spendConfirmed, setSpendConfirmed] = useState(false)
   const [launching, setLaunching] = useState(false)
+  const [selectedIds, setSelectedIds] = useState<string[]>([])
+  const [editTarget, setEditTarget] = useState<any>(null)
+  const [editName, setEditName] = useState('')
+  const [editBudget, setEditBudget] = useState('')
 
   useEffect(() => {
     setTab(initialTab)
@@ -148,6 +152,45 @@ export default function AdCampaigns() {
     }
   }
 
+  const runBulkAction = async (action: 'pause' | 'resume' | 'delete') => {
+    if (selectedIds.length === 0) return
+    if (action === 'delete' && !confirm(`Delete ${selectedIds.length} selected campaign(s)?`)) return
+    try {
+      const res = await api.post('/ads/campaigns/bulk-action', { campaignIds: selectedIds, action })
+      const okCount = (res.data?.results || []).filter((r: any) => r.ok).length
+      toast.success(`Bulk ${action}: ${okCount}/${selectedIds.length} succeeded`)
+      setSelectedIds([])
+      load()
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || 'Bulk action failed')
+    }
+  }
+
+  const syncCampaignStatus = async (id: string) => {
+    try {
+      await api.post(`/ads/campaigns/${id}/sync-status`)
+      toast.success('Synced live campaign state from provider')
+      load()
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || 'Live status sync unavailable')
+    }
+  }
+
+  const saveEditCampaign = async () => {
+    if (!editTarget) return
+    try {
+      await api.patch(`/ads/campaigns/${editTarget._id}`, {
+        name: editName.trim(),
+        budgetAmount: Number(editBudget) || editTarget.budgetAmount,
+      })
+      toast.success('Campaign updated')
+      setEditTarget(null)
+      load()
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || 'Update failed')
+    }
+  }
+
   return (
     <div className="p-6 space-y-6 max-w-6xl mx-auto">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -201,6 +244,14 @@ export default function AdCampaigns() {
               </SelectContent>
             </Select>
             <Button size="sm" variant="outline" onClick={load} className="h-8 text-xs">Apply</Button>
+            {selectedIds.length > 0 && (
+              <div className="flex items-center gap-1.5 ml-auto border rounded-md px-2 py-1 bg-muted/40 text-xs">
+                <span className="font-medium">{selectedIds.length} selected</span>
+                <Button size="sm" variant="outline" className="h-6 text-[11px]" onClick={() => runBulkAction('pause')}>Pause</Button>
+                <Button size="sm" variant="outline" className="h-6 text-[11px]" onClick={() => runBulkAction('resume')}>Resume</Button>
+                <Button size="sm" variant="destructive" className="h-6 text-[11px]" onClick={() => runBulkAction('delete')}>Delete</Button>
+              </div>
+            )}
           </div>
 
           {loading ? (
@@ -212,7 +263,15 @@ export default function AdCampaigns() {
               {campaigns.map((camp) => (
                 <Card key={camp._id}>
                   <CardContent className="p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
-                    <div className="space-y-1">
+                    <div className="flex items-start gap-2.5">
+                      <Checkbox
+                        checked={selectedIds.includes(camp._id)}
+                        onCheckedChange={(chk) =>
+                          setSelectedIds((prev) => chk ? [...prev, camp._id] : prev.filter((x) => x !== camp._id))
+                        }
+                        className="mt-1"
+                      />
+                      <div className="space-y-1">
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="font-semibold text-sm">{camp.name}</span>
                         <Badge variant="outline" className="font-mono text-[10px]">{camp.provider}</Badge>
@@ -232,9 +291,23 @@ export default function AdCampaigns() {
                           <ShieldAlert className="h-3.5 w-3.5 shrink-0" /> {camp.lastProviderError}
                         </p>
                       )}
+                      </div>
                     </div>
 
                     <div className="flex flex-wrap gap-1.5">
+                      {camp.externalCampaignId && (
+                        <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => syncCampaignStatus(camp._id)}>
+                          Sync Status
+                        </Button>
+                      )}
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-7 text-xs"
+                        onClick={() => { setEditTarget(camp); setEditName(camp.name); setEditBudget(String(camp.budgetAmount)) }}
+                      >
+                        Edit
+                      </Button>
                       {camp.approvalStatus === 'pending' && (
                         <Button size="sm" variant="default" className="h-7 text-xs bg-emerald-600 hover:bg-emerald-700" onClick={() => approveCampaign(camp._id, 'approved')}>
                           Approve
@@ -353,6 +426,29 @@ export default function AdCampaigns() {
               {launching && <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" />}
               Confirm & Launch
             </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={Boolean(editTarget)} onOpenChange={(o) => !o && setEditTarget(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Edit Campaign Configuration</DialogTitle>
+            <DialogDescription>Updates local draft/sync configuration ({editTarget?.provider}).</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3 text-xs">
+            <div className="space-y-1">
+              <span className="font-medium">Campaign Name</span>
+              <Input value={editName} onChange={(e) => setEditName(e.target.value)} className="h-8 text-xs" />
+            </div>
+            <div className="space-y-1">
+              <span className="font-medium">Budget Amount ({editTarget?.currency})</span>
+              <Input type="number" value={editBudget} onChange={(e) => setEditBudget(e.target.value)} className="h-8 text-xs" />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setEditTarget(null)}>Cancel</Button>
+            <Button onClick={saveEditCampaign}>Save Changes</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

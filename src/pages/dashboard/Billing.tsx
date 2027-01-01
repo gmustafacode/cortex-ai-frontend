@@ -280,8 +280,12 @@ export default function Billing() {
         </Card>
       )}
 
-      {/* Plans Grid */}
-      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground rounded-md border bg-muted/30 px-3 py-2">
+          <span><strong>SaaS Billing vs Direct Ad Spend:</strong> Payments here cover your Cortex AI subscription in PKR only. Paid ad budgets are billed directly by Meta, Google, TikTok, LinkedIn, X, Pinterest, Snapchat, Microsoft, or Reddit.</span>
+          <Link to="/dashboard/ads/spend" className="text-primary underline shrink-0">View Ad Spend Ledger</Link>
+        </div>
+
+        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
         {plans.map((p) => {
           const isEnterprise = Boolean(p.isCustom || p.id === 'enterprise')
           const basePkr = Number(p.priceMonthlyPkr ?? Math.round((p.priceMonthlyCents || 0) / 100))

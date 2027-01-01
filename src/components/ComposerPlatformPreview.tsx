@@ -1,10 +1,11 @@
-import React from 'react'
+import React, { useState } from 'react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import PlatformIcon from '@/components/PlatformIcon'
 import { getPlatformMeta } from '@/lib/platforms'
 import { cn } from '@/lib/utils'
-import { FileText, Globe, Heart, MessageCircle, Play, Repeat2, Send, Share2, ThumbsUp, Bookmark } from 'lucide-react'
+import { FileText, Globe, Heart, MessageCircle, Play, Repeat2, Send, Share2, ThumbsUp, Bookmark, Eye } from 'lucide-react'
 
 export interface PreviewProps {
     platform: string
@@ -45,6 +46,7 @@ export const ComposerPlatformPreview: React.FC<PreviewProps> = ({
     privacyStatus,
     isShort,
 }) => {
+    const [showVideoPlayer, setShowVideoPlayer] = useState(false)
     const meta = getPlatformMeta(platform)
     const bodyText = mergeCaptionAndTags(platform === 'youtube' ? (description || text) : text, hashtags)
     const firstMedia = mediaPreviewUrls[0]
@@ -52,6 +54,7 @@ export const ComposerPlatformPreview: React.FC<PreviewProps> = ({
     const handle = accountHandle || `@${meta.label.toLowerCase().replace(/\s+/g, '')}`
 
     if (platform === 'youtube') {
+        const hasPlayableVideo = firstMedia?.kind === 'video' && Boolean(firstMedia.url)
         return (
             <Card className="overflow-hidden border bg-card">
                 <div className="px-3 py-2 border-b bg-muted/40 flex items-center justify-between text-xs">
@@ -59,26 +62,62 @@ export const ComposerPlatformPreview: React.FC<PreviewProps> = ({
                         <PlatformIcon platform="youtube" className="h-3.5 w-3.5 text-[#FF0000]" />
                         YouTube {isShort || postType === 'short' ? 'Short' : 'Video'} Preview
                     </span>
-                    <Badge variant="outline" className="text-[10px] capitalize">{privacyStatus || 'public'}</Badge>
+                    <div className="flex items-center gap-1.5">
+                        {coverPreviewUrl && hasPlayableVideo && (
+                            <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                className="h-5 px-1.5 text-[10px]"
+                                onClick={() => setShowVideoPlayer((s) => !s)}
+                            >
+                                <Eye className="h-3 w-3 mr-1" />
+                                {showVideoPlayer ? 'Show Thumbnail' : 'Play Video'}
+                            </Button>
+                        )}
+                        <Badge variant="outline" className="text-[10px] capitalize">{privacyStatus || 'public'}</Badge>
+                    </div>
                 </div>
                 <CardContent className="p-0">
                     <div className={cn('relative bg-black flex items-center justify-center overflow-hidden', (isShort || postType === 'short') ? 'aspect-[9/14] max-h-72 mx-auto' : 'aspect-video')}>
-                        {coverPreviewUrl ? (
-                            <img src={coverPreviewUrl} alt="Thumbnail preview" className="w-full h-full object-cover" />
-                        ) : firstMedia?.kind === 'video' ? (
-                            <video src={firstMedia.url} className="w-full h-full object-cover opacity-85" muted />
+                        {hasPlayableVideo && (showVideoPlayer || !coverPreviewUrl) ? (
+                            <video
+                                key={firstMedia.url}
+                                src={firstMedia.url}
+                                poster={coverPreviewUrl || undefined}
+                                controls
+                                preload="metadata"
+                                className="w-full h-full object-contain bg-black"
+                            />
+                        ) : coverPreviewUrl ? (
+                            <>
+                                <img src={coverPreviewUrl} alt="Thumbnail preview" className="w-full h-full object-cover" />
+                                {hasPlayableVideo && (
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowVideoPlayer(true)}
+                                        aria-label="Play YouTube video preview"
+                                        className="absolute inset-0 flex items-center justify-center bg-black/20 hover:bg-black/35 transition-colors"
+                                    >
+                                        <div className="h-11 w-11 rounded-full bg-red-600/95 text-white flex items-center justify-center shadow-lg">
+                                            <Play className="h-5 w-5 ml-0.5 fill-white" />
+                                        </div>
+                                    </button>
+                                )}
+                            </>
                         ) : (
                             <div className="text-zinc-400 text-xs flex flex-col items-center gap-1.5">
                                 <Play className="h-8 w-8 opacity-60" />
                                 <span>Upload a video to preview</span>
                             </div>
                         )}
-                        <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                            <div className="h-11 w-11 rounded-full bg-red-600/90 text-white flex items-center justify-center shadow-lg">
-                                <Play className="h-5 w-5 ml-0.5 fill-white" />
-                            </div>
-                        </div>
                     </div>
+                    {coverPreviewUrl && (
+                        <div className="px-3 py-1.5 bg-muted/30 border-b flex items-center justify-between text-[10px] text-muted-foreground">
+                            <span>Custom Thumbnail Active</span>
+                            <span>{hasPlayableVideo ? 'Click Play Video to test playback' : 'Attached'}</span>
+                        </div>
+                    )}
                     <div className="p-3 space-y-1.5">
                         <p className="text-sm font-semibold leading-snug line-clamp-2 text-foreground">
                             {title || text.split('\n')[0] || 'Your searchable YouTube title appears here'}
@@ -88,12 +127,16 @@ export const ComposerPlatformPreview: React.FC<PreviewProps> = ({
                             {bodyText || 'SEO description, links, chapters, and #hashtags appear below the player.'}
                         </p>
                     </div>
+                    <p className="px-3 pb-2 text-[10px] text-muted-foreground/80">
+                        Realistic preview approximation — final YouTube watch layout is controlled by YouTube.
+                    </p>
                 </CardContent>
             </Card>
         )
     }
 
     if (platform === 'tiktok') {
+        const hasVideo = firstMedia?.kind === 'video' && Boolean(firstMedia.url)
         return (
             <Card className="overflow-hidden border bg-card">
                 <div className="px-3 py-2 border-b bg-muted/40 flex items-center justify-between text-xs">
@@ -103,12 +146,20 @@ export const ComposerPlatformPreview: React.FC<PreviewProps> = ({
                     </span>
                     <Badge variant="outline" className="text-[10px]">{privacyStatus || 'PUBLIC_TO_EVERYONE'}</Badge>
                 </div>
-                <CardContent className="p-3 flex justify-center">
-                    <div className="relative w-full max-w-[240px] aspect-[9/16] rounded-2xl overflow-hidden bg-zinc-950 text-white border border-zinc-800 shadow-lg">
-                        {coverPreviewUrl ? (
+                <CardContent className="p-3 flex flex-col items-center gap-2">
+                    <div className="relative w-full max-w-[260px] aspect-[9/16] rounded-2xl overflow-hidden bg-zinc-950 text-white border border-zinc-800 shadow-lg">
+                        {hasVideo ? (
+                            <video
+                                key={firstMedia.url}
+                                src={firstMedia.url}
+                                poster={coverPreviewUrl || undefined}
+                                controls
+                                playsInline
+                                preload="metadata"
+                                className="w-full h-full object-contain bg-black"
+                            />
+                        ) : coverPreviewUrl ? (
                             <img src={coverPreviewUrl} alt="TikTok cover" className="w-full h-full object-cover" />
-                        ) : firstMedia?.kind === 'video' ? (
-                            <video src={firstMedia.url} className="w-full h-full object-cover" muted />
                         ) : firstMedia?.kind === 'image' ? (
                             <img src={firstMedia.url} alt="TikTok photo" className="w-full h-full object-cover" />
                         ) : (
@@ -116,19 +167,20 @@ export const ComposerPlatformPreview: React.FC<PreviewProps> = ({
                                 Vertical 9:16 video or photo preview
                             </div>
                         )}
-                        <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/45 to-transparent p-3 space-y-1">
+                        <div className="pointer-events-none absolute inset-x-0 bottom-10 bg-gradient-to-t from-black/90 via-black/45 to-transparent p-3 space-y-1">
                             <p className="text-xs font-semibold">{handle}</p>
                             <p className="text-[11px] leading-snug line-clamp-3 text-white/90">
                                 {bodyText || 'Searchable TikTok caption & hashtags…'}
                             </p>
                         </div>
-                        <div className="absolute right-2.5 bottom-16 flex flex-col items-center gap-3 text-white/90">
+                        <div className="pointer-events-none absolute right-2.5 bottom-20 flex flex-col items-center gap-3 text-white/90">
                             <Heart className="h-4 w-4" />
                             <MessageCircle className="h-4 w-4" />
                             <Bookmark className="h-4 w-4" />
                             <Share2 className="h-4 w-4" />
                         </div>
                     </div>
+                    <p className="text-[10px] text-muted-foreground text-center">Play, pause &amp; seek supported above (realistic approximation).</p>
                 </CardContent>
             </Card>
         )
@@ -156,10 +208,10 @@ export const ComposerPlatformPreview: React.FC<PreviewProps> = ({
                         <span className="text-xs font-semibold text-foreground">{handle.replace(/^@/, '')}</span>
                     </div>
                     <div className={cn('bg-black flex items-center justify-center overflow-hidden', postType === 'reel' ? 'aspect-[9/14] max-h-72 mx-auto' : 'aspect-square max-h-72 w-full')}>
-                        {coverPreviewUrl && postType === 'reel' ? (
+                        {firstMedia?.kind === 'video' ? (
+                            <video src={firstMedia.url} poster={coverPreviewUrl || undefined} className="w-full h-full object-contain bg-black" controls preload="metadata" />
+                        ) : coverPreviewUrl && postType === 'reel' ? (
                             <img src={coverPreviewUrl} alt="Reel cover" className="w-full h-full object-cover" />
-                        ) : firstMedia?.kind === 'video' ? (
-                            <video src={firstMedia.url} className="w-full h-full object-cover" muted controls />
                         ) : firstMedia?.kind === 'image' ? (
                             <img src={firstMedia.url} alt="Instagram media" className="w-full h-full object-cover" />
                         ) : (
@@ -185,7 +237,10 @@ export const ComposerPlatformPreview: React.FC<PreviewProps> = ({
         )
     }
 
-    // LinkedIn, Facebook, X, Threads, and extended channels
+    // Universal Preview Renderer (LinkedIn, Facebook, Publishing/Blogs, Community Forums, Visual Pins, Microblogs, Newsletters)
+    const isPublishingArticle = ['wordpress', 'medium', 'devto', 'hashnode', 'tumblr', 'listmonk'].includes(platform)
+    const isVisualPin = ['pinterest', 'dribbble'].includes(platform)
+
     return (
         <Card className="overflow-hidden border bg-card">
             <div className="px-3 py-2 border-b bg-muted/40 flex items-center justify-between text-xs">
@@ -193,7 +248,12 @@ export const ComposerPlatformPreview: React.FC<PreviewProps> = ({
                     <PlatformIcon platform={platform} className={cn('h-3.5 w-3.5', meta.accentClass)} />
                     {meta.label} Preview
                 </span>
-                <span className="text-[10px] text-muted-foreground capitalize">{postType}</span>
+                <div className="flex items-center gap-1.5">
+                    {privacyStatus && isPublishingArticle && (
+                        <Badge variant="outline" className="text-[10px] capitalize">{privacyStatus}</Badge>
+                    )}
+                    <span className="text-[10px] text-muted-foreground capitalize">{postType}</span>
+                </div>
             </div>
             <CardContent className="p-3.5 space-y-3">
                 <div className="flex items-center gap-2.5">
@@ -203,23 +263,35 @@ export const ComposerPlatformPreview: React.FC<PreviewProps> = ({
                     <div className="min-w-0">
                         <p className="text-xs font-semibold text-foreground truncate">{displayName}</p>
                         <p className="text-[10px] text-muted-foreground flex items-center gap-1">
-                            Just now · <Globe className="h-2.5 w-2.5" /> Public
+                            Just now · <Globe className="h-2.5 w-2.5" /> {meta.category || 'public'}
                         </p>
                     </div>
                 </div>
 
+                {title && (
+                    <h4 className={cn('font-bold text-foreground leading-snug', isPublishingArticle ? 'text-base' : 'text-sm')}>
+                        {title}
+                    </h4>
+                )}
+
+                {isVisualPin && firstMedia?.kind === 'image' && (
+                    <div className="rounded-xl overflow-hidden border bg-muted/20">
+                        <img src={firstMedia.url} alt={title || 'Visual preview'} className="w-full max-h-72 object-cover" />
+                    </div>
+                )}
+
                 <p className="text-xs whitespace-pre-line leading-relaxed text-foreground/95 line-clamp-6">
-                    {bodyText || `Write your ${meta.label} post to see a live preview…`}
+                    {bodyText || `Write your ${meta.label} content to see a tailored preview…`}
                 </p>
 
-                {firstMedia?.kind === 'image' && (
+                {!isVisualPin && firstMedia?.kind === 'image' && (
                     <div className="rounded-lg overflow-hidden border bg-muted/20">
                         <img src={firstMedia.url} alt="Post preview" className="w-full max-h-56 object-cover" />
                     </div>
                 )}
                 {firstMedia?.kind === 'video' && (
                     <div className="rounded-lg overflow-hidden border bg-black">
-                        <video src={firstMedia.url} controls className="w-full max-h-56 object-contain" />
+                        <video src={firstMedia.url} controls preload="metadata" className="w-full max-h-56 object-contain" />
                     </div>
                 )}
                 {firstMedia?.kind === 'document' && (
@@ -245,6 +317,9 @@ export const ComposerPlatformPreview: React.FC<PreviewProps> = ({
                     <span className="flex items-center gap-1"><Repeat2 className="h-3.5 w-3.5" /> Repost</span>
                     <span className="flex items-center gap-1"><Send className="h-3.5 w-3.5" /> Share</span>
                 </div>
+                <p className="text-[10px] text-muted-foreground/80">
+                    Realistic approximation — external platform layout determines final public display.
+                </p>
             </CardContent>
         </Card>
     )

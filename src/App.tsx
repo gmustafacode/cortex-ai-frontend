@@ -53,6 +53,13 @@ import MetaAdsHub from '@/pages/dashboard/MetaAdsHub'
 import GoogleAdsHub from '@/pages/dashboard/GoogleAdsHub'
 import TikTokAdsHub from '@/pages/dashboard/TikTokAdsHub'
 import LinkedInAdsHub from '@/pages/dashboard/LinkedInAdsHub'
+import XAdsHub from '@/pages/dashboard/XAdsHub'
+import PinterestAdsHub from '@/pages/dashboard/PinterestAdsHub'
+import SnapchatAdsHub from '@/pages/dashboard/SnapchatAdsHub'
+import MicrosoftAdsHub from '@/pages/dashboard/MicrosoftAdsHub'
+import RedditAdsHub from '@/pages/dashboard/RedditAdsHub'
+import AdsSuiteHub from '@/pages/dashboard/AdsSuiteHub'
+import AdsIntelligenceHub from '@/pages/dashboard/AdsIntelligenceHub'
 
 export default function App() {
   return (
@@ -114,10 +121,23 @@ export default function App() {
               <Route path="ads/google" element={<GoogleAdsHub />} />
               <Route path="ads/tiktok" element={<TikTokAdsHub />} />
               <Route path="ads/linkedin" element={<LinkedInAdsHub />} />
+              <Route path="ads/x" element={<XAdsHub />} />
+              <Route path="ads/pinterest" element={<PinterestAdsHub />} />
+              <Route path="ads/snapchat" element={<SnapchatAdsHub />} />
+              <Route path="ads/microsoft" element={<MicrosoftAdsHub />} />
+              <Route path="ads/reddit" element={<RedditAdsHub />} />
               <Route path="ads/campaigns" element={<AdCampaigns />} />
               <Route path="ads/campaigns/new" element={<CreateAdCampaign />} />
               <Route path="ads/ad-groups" element={<AdCampaigns />} />
-              <Route path="ads/creatives" element={<AdCampaigns />} />
+              <Route path="ads/creatives" element={<AdsSuiteHub />} />
+              <Route path="ads/audiences" element={<AdsSuiteHub />} />
+              <Route path="ads/conversions" element={<AdsSuiteHub />} />
+              <Route path="ads/analytics" element={<AdsSuiteHub />} />
+              <Route path="ads/intelligence" element={<AdsIntelligenceHub />} />
+              <Route path="ads/experiments" element={<AdsIntelligenceHub />} />
+              <Route path="ads/competitors" element={<AdsIntelligenceHub />} />
+              <Route path="ads/automation" element={<AdsIntelligenceHub />} />
+              <Route path="ads/spend" element={<AdsIntelligenceHub />} />
               <Route path="ads/settings" element={<AdCampaigns />} />
               <Route path="notifications" element={<NotificationCenter />} />
               <Route path="support" element={<Navigate to="/dashboard/notifications?tab=conversations" replace />} />

@@ -21,8 +21,8 @@ const capabilities = [
   },
   {
     icon: Link2,
-    title: '5 Verified Core Social Platforms',
-    desc: 'Direct OAuth & official media publishing for Facebook, Instagram, YouTube, TikTok, and LinkedIn with multi-account support.',
+    title: '32-Platform Universal Ecosystem',
+    desc: 'Direct OAuth & official API integrations spanning Facebook, Instagram, YouTube, TikTok, LinkedIn, X, Threads, Reddit, Pinterest, Bluesky, Mastodon, WordPress, Medium, Dev.to, Hashnode & more.',
   },
   {
     icon: Sparkles,
@@ -69,13 +69,13 @@ export default function Landing() {
       <main className="flex-1">
         <section className="max-w-5xl mx-auto px-5 py-20 text-center space-y-6">
           <div className="inline-flex items-center gap-2 rounded-md border bg-card px-3 py-1 text-xs font-medium text-muted-foreground">
-            <Inbox className="h-3.5 w-3.5 text-primary" /> Built by Zero Paradox · 5-Platform Social Publishing Studio
+            <Inbox className="h-3.5 w-3.5 text-primary" /> Built by Zero Paradox · Universal Multi-Platform Publishing Studio
           </div>
           <h1 className="text-4xl md:text-6xl font-extrabold tracking-tight leading-[1.08]">
             Schedule, optimize, and publish reliably with <span className="text-primary">Cortex AI</span>
           </h1>
           <p className="text-base md:text-lg text-muted-foreground max-w-2xl mx-auto">
-            Manage Facebook, Instagram, YouTube, TikTok, and LinkedIn from a unified platform-wise composer, timezone-aware calendar, verified analytics suite, and approval workflow.
+            Manage Facebook, Instagram, YouTube, TikTok, LinkedIn, and 27+ additional social, publishing, visual &amp; community platforms from one universal AI-powered Composer.
           </p>
           <div className="flex flex-wrap justify-center gap-3 pt-2">
             <Button size="lg" asChild><Link to="/register">Create Workspace <ArrowRight className="ml-2 h-4 w-4" /></Link></Button>
